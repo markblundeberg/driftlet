@@ -92,7 +92,8 @@
 // cells longer than kT/(qE) ('grid.drift': species, node, x, cell, drift (Pe), field, hmax, diffusion,
 // error = severity; drifting, below), and, in a transient (elapsed finite), each contact or reacting face
 // whose supply or reaction a first cell keeps ('grid.front': species, side, node, x, cell, share =
-// severity; trapped, below).
+// severity; trapped, below). frontCells(model) gives the first two transport channels at each such surface,
+// with charging true where a distributed plate covers both the end and its neighbour.
 // each device with a region of electrons and holes that has over BREAKDOWN_VOLTS across cells past the field its gap stands
 // ('transport.breakdown': field (V/m), volts, gap (eV); severity volts/BREAKDOWN_VOLTS; brokenDown, below; 'transport.outrun': species, speed (m/s),
 // volts, and the region's length that slows them; outrun, below).
@@ -1017,8 +1018,8 @@ function saltVoltage(model, u, uLo, Vhat, time, { cells, endLoss }) {
 // crosses the first cell, N₀, the box past it keeps the share 1 − N₁/N₀ and passes N₁ on. Judged in a
 // transient, at a region's ends where something is read (what a contact supplies, what a face's reaction or
 // adsorption takes, what crosses from one neutral layer into the next: two liquids just joined), past FRONT_SHARE; where N₁ runs against N₀ it is a flux's turning point, not a front. Left
-// alone: a step that moves the concentration by little (N₀ below FRONT_STEP of what the cell carries one way: 5%
-// of c is 1.3 mV),
+// alone: a small concentration step, except where the flow charges a distributed plate (the entire signal can be
+// much smaller than the microscopic exchange),
 // and a species whose flux is under FRONT_MAIN of the largest at that surface (a trace's).
 // Measured: Cottrell's step reads its flux at 0.95 of exact at a share of 0.44, 0.78 at 0.78, 0.53 at 0.92
 // and 0.18 at 0.99, so FRONT_SHARE is about 6% low. It judges the moment: the error goes as the front leaves
@@ -1038,24 +1039,40 @@ function surfacesOf(model) {
   }
   return surfaceCache.get(model);
 }
-function trapped(model, u, uLo, Vhat, time) {
-  const at = driftCells(model), surfaces = surfacesOf(model);
-  if (!at.groups.length || !surfaces.size) return [];
-  at.ws ??= workspace(model);
-  evaluateState(model, u, uLo, Vhat, at.ws);
-  const { grid, species } = model.spec, acc = new Float64Array(2), ends = new Map();
+export function frontCells(model) {
+  const at = driftCells(model);
+  if (at.fronts) return at.fronts;
+  const surfaces = surfacesOf(model), { ports, species } = model.spec;
+  at.fronts = [];
   for (const { r, i, cells } of at.groups) {
     for (const [side, k, next, node] of [['left', 0, 1, cells[0].g], ['right', cells.length - 1, cells.length - 2, cells[cells.length - 1].g + 1]]) {
       if (!surfaces.has(`${node}:${i}`)) continue;
-      const { c, g } = cells[k], x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
-      const N = at.ws.rate[c.index] * c.scale, past = at.ws.rate[cells[next].c.index] * cells[next].c.scale;
-      c.law.value(c.params, x, at.slope);
-      const key = `${r + (side === 'right' ? 1 : 0)}`, end = ends.get(key) ?? { most: 0, fronts: [] };
-      ends.set(key, end);
-      end.most = Math.max(end.most, Math.abs(N));
-      const share = 1 - past / N;
-      if (share > FRONT_SHARE && share <= 1 && Math.abs(N) > FRONT_STEP * Math.abs(at.slope[a] * c.scale)) end.fronts.push({ r, i, side, node, N: Math.abs(N), share, cell: grid.segLength[g] });
+      const charging = species[i].z !== 0 && ports.some((p) => p.region === r && p.capacitance && p.nodes.length > 1 && p.nodes.at(side === 'left' ? 0 : -1).g === node);
+      at.fronts.push({ r, i, side, node, ...cells[k], next: cells[next].c, charging, cells });
     }
+  }
+  return at.fronts;
+}
+function trapped(model, u, uLo, Vhat, time) {
+  const at = driftCells(model), pairs = frontCells(model);
+  if (!pairs.length) return [];
+  at.ws ??= workspace(model);
+  evaluateState(model, u, uLo, Vhat, at.ws);
+  const { grid, species } = model.spec, acc = new Float64Array(2), ends = new Map();
+  for (const { r, i, side, node, c, g, next, charging, cells } of pairs) {
+    const x = c.inputs.map((q) => affine(q, u, uLo, Vhat, acc)), a = c.affinity.input < 0 ? x.length + c.affinity.input : c.affinity.input;
+    const N = at.ws.rate[c.index] * c.scale, past = at.ws.rate[next.index] * next.scale;
+    c.law.value(c.params, x, at.slope);
+    const key = `${r + (side === 'right' ? 1 : 0)}`, end = ends.get(key) ?? { most: 0, fronts: [] };
+    ends.set(key, end);
+    end.most = Math.max(end.most, Math.abs(N));
+    const share = 1 - past / N, oneWay = Math.abs(at.slope[a] * c.scale);
+    if (!(share > FRONT_SHARE && share <= 1)) continue;
+    if (!(Math.abs(N) > FRONT_STEP * oneWay)) {
+      if (!charging || !(Math.abs(N) > 1e-11 * oneWay)) continue;
+      if (cells.some(({ c }) => FRONT_MAIN * Math.abs(at.ws.rate[c.index] * c.scale) > Math.abs(N))) continue;
+    }
+    end.fronts.push({ r, i, side, node, N: Math.abs(N), share, cell: grid.segLength[g], charging });
   }
   const out = [];
   for (const { most, fronts } of ends.values()) {
@@ -1063,13 +1080,17 @@ function trapped(model, u, uLo, Vhat, time) {
     if (!worst) continue;
     const { r, i, side, node, share, cell } = worst, name = species[i].name, m = (v) => Number(v.toPrecision(2)).toExponential();
     // (and the layer on the other side of a join, where its front is as sharp)
-    const cuts = [worst, ...fronts.filter((f) => f.r !== r && f.i === i && f.N > FRONT_MAIN * most)].map((f) => cutCells(model.definition, model.spec, f.node, f.cell / 4));
+    const cuts = [worst, ...fronts.filter((f) => f.r !== r && f.i === i && f.N > FRONT_MAIN * most)].map((f) => {
+      // At the start of charging, N₁/N₀ grows as Dt/h². Aim well inside √(Dt).
+      const by = f.charging ? Math.max(0.001, Math.min(0.25, 0.35 * Math.sqrt(1 - f.share))) : 0.25;
+      return cutCells(model.definition, model.spec, f.node, f.cell * by);
+    });
     const cut = { words: cuts.map((q, k) => (k ? q.words[0].toLowerCase() + q.words.slice(1) : q.words)).join(' and '), regrid: { ...cuts[0].regrid, regions: Object.assign({}, ...cuts.map((q) => q.regrid.regions)) } };
     out.push({
       code: 'grid.front', where: nodeWords(model.spec, node), record: `segments:${r}`, species: name, side, node, x: grid.x[node], cell, share, severity: share,
       message: `At ${figTime(time)}, the grid can't follow the sharp change in ${name} at ${nodeWords(model.spec, node)}. The flow or concentration there, and any current or voltage that depends on it, may be far off.`,
       regrid: cut.regrid, fix: `${cut.words} if this moment matters (its first cell is ${figLength(cell)} now).`,
-      detail: `region:${r}: ${name}'s front is still inside the first cell at ${nodeWords(model.spec, node)}, ${m(cell)} m long. Less than half as much crosses the next cell. The end itself can store charge or take part in a reaction, so this ratio can't say how far off a terminal reading is. If this moment matters, give the region a finer hmin (a quarter of this one to start with) and compare`,
+      detail: `region:${r}: ${name}'s front is still inside the first cell at ${nodeWords(model.spec, node)}, ${m(cell)} m long. Less than half as much crosses the next cell. The end itself can store charge or take part in a reaction, so this ratio can't say how far off a terminal reading is. If this moment matters, give the region a finer hmin and compare`,
     });
   }
   return out;

@@ -534,7 +534,8 @@ twice as fine, and says how far off each reading is on this one
 - **In a transient, a diffusion layer grows from the electrode as $`\sqrt{Dt}`$**, so give `hmin` a
   small fraction of $`\sqrt{Dt}`$ at the earliest time that matters (half of it reads the current about
   1% low), and `hmax` one at the times the layer has reached the middle. While the front is still
-  inside the first cell at a contact or a reacting face, `grid.front` warns of a sharp change there.
+  inside the first cell at a contact or a reacting face, `grid.front` warns of a sharp change there,
+  even a small one that charges a gate or a pore wall.
   It names the time on the simulation clock. It cannot size the error at a terminal. In a porous
   electrode after a voltage step, for example, the current can read low while the charge passed
   reads high. The warning judges the moment a call ends at, so a trace's first rows

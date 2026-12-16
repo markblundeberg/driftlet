@@ -1413,7 +1413,12 @@ beyond the first cell. **Rejected: omitting $`D_b`$:** overlapping layers then r
 sum is written in $`c_{i,w}=c_{i,b}\exp(z_i t)`$ with the linear term apart, to keep small
 differences. The warning's `error` stays the empirical cell law.
 
-Tests: grid-layers.test.js, drift-grid.test.js, grid-front.test.js.
+Where a plate covers the end and its neighbour, even a small change can be the entire charging current.
+For a front there (`trapped`), compare the first flow with those of the same species along the region
+and with the others at that surface. Keep it above 5% of both and clear of round-off.
+At early times the share reaching the next cell grows as $`Dt/h^2`$, so its square root gives the scale for a finer grid.
+
+Tests: grid-layers.test.js, drift-grid.test.js, grid-front.test.js, charging-front.test.js.
 
 ### Linear stability
 
