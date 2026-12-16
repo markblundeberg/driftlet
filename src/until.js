@@ -177,10 +177,10 @@ export function watcher(conditions, scales) {
       // (another that turned past its level before that, and is back: looked into first)
       const s = look(best, grain, (k) => !(left(k, hi.v) <= 0));
       if (s) return { again: s };
-      const off = Math.abs(left(which, trial.v)), close = off <= near * scales[which];
-      // (a reading that jumps past its level, its two sides a grain apart: read where the step is long enough to read it)
-      if (off > 0.1 * left(which, past[0].v) && !close && !clear && h === hi.s && hi.s - lo <= 2 * grain && h < blurred) { clear = true; return { again: blurred }; }
-      if (close || (clear && left(which, trial.v) <= 0) || (h === hi.s && hi.s - lo <= 2 * grain)) return { stop: which, rate: rate(which) };
+      const close = Math.abs(left(which, trial.v)) <= near * scales[which], narrow = h === hi.s && hi.s - lo <= 2 * grain;
+      // (about to end in a step too short to read: read where it is long enough, the shorter trials forgotten)
+      if ((close || narrow) && !clear && h < blurred) { clear = true; tried = tried.filter(({ s }) => s > blurred); width = Infinity; return { again: blurred }; }
+      if (close || (clear && left(which, trial.v) <= 0) || narrow) return { stop: which, rate: rate(which) };
       // (halved where the polynomial isn't closing in: a reading that jumps with the step's length)
       if (rounds > 3 && hi.s - lo > 0.5 * width) best = lo + (hi.s - lo) / 2;
       width = hi.s - lo;

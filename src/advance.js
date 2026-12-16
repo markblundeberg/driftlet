@@ -1342,9 +1342,6 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (!usable && reader.state.lost) readingLost ??= reader.state.why;
     return usable;
   };
-  // A step in which a driven V moves by only a few of its last digits reads C·dV/dt from their rounding: how long it takes
-  // each to move by 256 of them, the longest, up to a thousandth of the step.
-  const driveBlur = (Va, Vb, h) => Va.reduce((m, v, k) => (Vb[k] === v ? m : Math.max(m, Math.min(1e-3 * h, (256 * Number.EPSILON * Math.max(Math.abs(v), Math.abs(Vb[k])) * h) / Math.abs(Vb[k] - v)))), 0);
   // the drive's rate per second between two samples, in each terminal's drive units (V̂ at a held
   // voltage and behind R, I/F at a held current; null: none moves). A terminal whose V is an unknown
   // moves the reading only through the rows read as rates at h = 0 (state-current.js)
@@ -2927,7 +2924,18 @@ function attemptRun(model, state, drive, options, control, leases) {
   // reading, as the result's; else the step's ledger's)
   let met = null, sought = 0, overrun = 0;
   const watch = opts.until ? watcher(opts.until.map((c) => ({ ...c, terminal: model.terminals[c.terminal].name, anew: c.of === 'current' && kinds[c.terminal] !== 'I' })), opts.until.map((c) => (c.of === 'V' ? (opts.rtol + opts.atol) * model.VT : opts.rtol * Math.abs(c.level) + currentAtol[c.terminal]))) : null;
-  const watched = new Float64Array(opts.until?.length ?? 0), untilI = new Float64Array(nT);
+  const watched = new Float64Array(opts.until?.length ?? 0), untilI = new Float64Array(nT), seenI = new Float64Array(nT);
+  // A step in which a ramped V moves by only a few of its last digits, or none, reads C·dV/dt from their rounding: how long it takes each
+  // to move by a number of them, the longest. (A linear drive's move is its segment's slope's.)
+  function driveBlur(Va, Vb, h, digits) {
+    let most = 0;
+    const span = linear ? segment() : 0;
+    for (let k = 0; k < nT; k++) {
+      const move = span > 0 ? ((line.to[k] - line.from[k]) / span) * h : Vb[k] - Va[k];
+      if (move !== 0) most = Math.max(most, (digits * Number.EPSILON * Math.max(Math.abs(Va[k]), Math.abs(Vb[k])) * h) / Math.abs(move));
+    }
+    return most;
+  }
   const currents = watch && opts.until.some((c) => c.of === 'current' && kinds[c.terminal] !== 'I');
   function watching(point, current) {
     opts.until.forEach(({ of, terminal: t }, k) => {
@@ -2948,6 +2956,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (stored) untilI.set(stored); else if (switched && !promised) untilI.fill(NaN); else readHere();
     }
     const k = watch.begin(watching(old, untilI), state?.watched);
+    seenI.set(untilI);
     if (!(dtLast > 0) || atBreakpoint) watch.corner();
     if (k >= 0 && !switched) met = { k };
   }
@@ -2965,6 +2974,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       if (open === 1) untilI[rest] = -sum;
     } else if (currents && untilI.some(Number.isNaN)) readHere();
     const k = watch.jumped(watching(old, untilI));
+    seenI.set(untilI);
     if (k >= 0) met = { k };
   }
   if (watch) watchFrom();
@@ -3115,8 +3125,9 @@ function attemptRun(model, state, drive, options, control, leases) {
     // (a condition met inside the step: the step over again, to end there. Before the step's end is judged: it may lie
     // past where the device can go, a cutoff's whole point)
     if (watch) {
-      if (currents) { if (promised && readable) sc.read(candidate, untilI, driveRate(old.V, candidate.V, h)); else untilI.set(coarseI); }
-      const seen = watch.judge(h, watching(candidate, untilI), 4 * Number.EPSILON * tau + 1e-12 * h, currents ? driveBlur(old.V, candidate.V, h) : 0);
+      // (the run's own step, not one sought, too short to read: the currents stand as last read)
+      if (currents) { if (linear && !sought && driveBlur(old.V, candidate.V, h, 64) > h) untilI.set(seenI); else if (promised && readable) sc.read(candidate, untilI, linear && segment() > 0 ? driveRate(line.from, line.to, segment()) : driveRate(old.V, candidate.V, h)); else untilI.set(coarseI); }
+      const seen = watch.judge(h, watching(candidate, untilI), 4 * Number.EPSILON * tau + 1e-12 * h, currents ? Math.min(driveBlur(old.V, candidate.V, h, 256), (linear ? 0.5 : 1e-3) * h) : 0);
       if (seen?.again) {
         sought = seen.again;
         diagnostics.sought = (diagnostics.sought ?? 0) + 1;
@@ -3139,7 +3150,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     if (control.budget) lastLedger(true);
     for (let k = 0; k < nT; k++) passedI[k] = Math.max(passedI[k], Math.abs(coarseI[k]));
     const cut = sought > 0 || nearly;
-    if (watch) { const k = watch.commit(h, watched); if (k >= 0 && !met) met = { k }; sought = 0; }
+    if (watch) { const k = watch.commit(h, watched); if (k >= 0 && !met) met = { k }; seenI.set(untilI); sought = 0; }
     rejecting = 0;
     jumpedOnly = false;
     if (open?.trigger) diagnostics.opening = { from: open.from, tried: open.tried.length, step: h, grown: h > open.trigger[0].h };

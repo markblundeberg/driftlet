@@ -277,7 +277,7 @@ console.log(`then ${((held.time - full.time) * 1e3).toFixed(3)} ms to a tenth; R
 - **Several conditions** stop at the first to happen: `until: { V: { right: { below: 3 }, gate: 1 } }`.
 - **How good the moment is.** The step that reaches the level is taken over to end there, so the state is
   one the run passes through, and going on from it is the run that never stopped. V is the level to about a
-  hundredth of what `rtol` promises, and so is a current. The time is as good as the steps that led there:
+  hundredth of what `rtol` promises, and so is a current, unless it jumps past the level (a capacitor's where a ramp turns: the run ends just after). The time is as good as the steps that led there:
   `stopped.timeError` (s, with the promise on) estimates how far off it is. It's small where the reading is
   steep, under a millisecond at the foot of a battery's discharge, and large where the reading crawls, since
   25 µV of V (`rtol`'s share) is then a long time: a level on a plateau says little of when.

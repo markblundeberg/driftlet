@@ -318,6 +318,17 @@ test('a current that jumps past its level where a ramp turns stops on the plate\
   }
 });
 
+test('behind a metal at 1 V, a current no ramp reaches is never met, and one it jumps past is met at the corner', () => {
+  // ±C·10 mV/s: at 1 V the ramp's first steps move V by its last digit or not at all.
+  const of = (q) => ran(plate.advance({ from: plate.solve({ V: { right: 1 } }), by: 2, V: { right: { t: [0, 1, 2], values: [1, 1.01, 1] } }, record: { every: 1 }, until: { current: { right: { below: -q * 0.01 * C } } } }));
+  for (const q of [0.5, 0.95]) {
+    const r = of(q);
+    near(r.time, 1, 1e-10, 'the corner');
+    near(r.terminals.right.current, -0.01 * C, 0.01 * 0.01 * C, 'the current after it');
+  }
+  assert.equal(of(1.5).stopped, null);
+});
+
 test('what can\'t be a condition is refused, saying what is', () => {
   const refused = (until, match, extra = {}) => assert.throws(() => plate.advance({ from: bare, by: tau, ...behindR(0.5), until, ...extra }), (e) => e.name === 'CallError' && match.test(e.message) || assert.fail(e.message));
   refused(() => true, /data, not a function/);
