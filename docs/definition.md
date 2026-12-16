@@ -463,10 +463,11 @@ scaled to fit exactly (`hLeft` and `hRight` set one end's size instead, for a re
 end only). Each region boundary becomes a pair of nodes at the same x, one per side; `dev.x` is
 the nodes' positions. A conductor region is one cell, a wire with nothing else in the device two.
 
-A [port](terminals.md#internal-ports) can change a current at once inside a region, and the grid has a node where one does: at each edge of a window
-that holds a level (`'equilibrium'`, a contact pad). On a graded grid (`hmin` under `hmax`, or no options) the edges a current crosses between, two pads'
-or a pad's and a contact's, are also as fine as the region's ends; on a uniform one an edge only cuts its cell in two. Two pads on one film take
-some 110 nodes by default, for 55 without them. Where a plate stops that outweighs the film's own charge (a transistor's gate; a membrane's doesn't),
+A [port](terminals.md#internal-ports) holding a level (`'equilibrium'`, a contact pad) gets a node at each edge.
+On a graded grid the edges facing another pad or a contact are as fine as the region's ends. On a uniform grid they just split their cells.
+A stiff `conductance` or `exchange` link gets fine cells too, to resolve [where the current enters](terminals.md#levels-held-or-exchanged),
+unless the grid is uniform with nodes already at the edges.
+Where a plate stops that outweighs the film's own charge (a transistor's gate; a membrane's doesn't),
 there are two nodes, a hair either side, and where ε > 0 the cells there start at the Debye length of what the gate holds at 1 V (at the default
 `ratio`; shorter at a smaller one), on any grid: some 20 to 60 nodes more an end.
 

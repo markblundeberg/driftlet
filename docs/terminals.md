@@ -305,6 +305,10 @@ current enters wherever the species is drawn away fastest. At `I: 0` the port st
 species' level together across its window (a large `G` shorts the window for it: the port's
 `shunt` readout is what passes from node to node through it), so keep such windows narrow.
 
+How near the edge the current enters depends on the transfer length $`\ell = \sqrt{\sigma/G}`$, with $`\sigma`$ the carrier's
+conductivity in the film. For a neutral exchange near concentration $`c`$ it is $`\sqrt{Dc/k}`$ since the link reads the log of concentration.
+The [grid](definition.md#grid) can only guess this length from the definition. Check a finer grid if the concentration changes much.
+
 **A source and a drain** are two held windows on one film, with a gate's [capacitance](#a-capacitance-through-a-window) along it
 for a transistor. The current flows in the gap between the pads, whatever its width beside the grid's cells
 (there's [a node at each edge](definition.md#grid)). Two pads that touch or overlap are refused: one level has one value.

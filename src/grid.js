@@ -93,9 +93,23 @@ function regionCells({ length, places }, options) {
   // (at a ratio of 1 nothing grows from hmin: the region's cells are all that size, and stay so)
   const { hmin, hLeft, hRight, minCells = DEFAULTS.minCells } = options, grows = !(options.ratio <= 1.001), ratio = grows ? options.ratio ?? DEFAULTS.ratio : DEFAULTS.ratio, cap = Math.min(options.hmax ?? length, length / minCells, grows ? Infinity : hmin ?? Infinity), graded = hmin < cap;
   const on = (list, e) => list.some((v) => Math.abs(v - e) <= places.tol), thin = places.layer > 0 ? 5 * (ratio - 1) * places.layer : Infinity;
-  const ends = [0, ...[...places.steps, ...(graded ? places.fine.filter((e) => !on(places.steps, e)) : [])].sort((a, b) => a - b), length], x = [0], size = (e) => (on(places.steps, e) ? Math.min(thin, hmin ?? cap) : hmin);
+  // A stiff pad draws through a strip of width ell. Keep an already aligned uniform grid exactly as written.
+  const rates = places.rates.filter(({ ell, width }) => ell < Math.max(width, 4 * cap));
+  if (!places.edges.length && !places.steps.length) {
+    const cells = taperedCells(length, options), h = length / cells.length;
+    if (!rates.length || (cells.every((v) => Math.abs(v - h) <= places.tol) && rates.every(({ x }) => Math.abs(x - h * Math.round(x / h)) <= places.tol))) return cells;
+  }
+  const ends = [0, ...places.steps, ...(graded ? places.fine.filter((e) => !on(places.steps, e)) : []), length];
+  for (const { x } of rates) if (!on(ends, x)) ends.push(x);
+  ends.sort((a, b) => a - b);
+  const x = [0], growth = rates.length ? Math.min(ratio, DEFAULTS.ratio) : ratio;
+  const size = (e) => {
+    let h = on(places.steps, e) ? Math.min(thin, hmin ?? cap) : hmin ?? cap;
+    for (const { x, ell } of rates) if (Math.abs(x - e) <= places.tol) h = Math.min(h, Math.max(10 * places.tol, 0.5 * (growth - 1) * ell));
+    return h;
+  };
   for (let p = 1; p < ends.length; p++) {
-    const own = { hmin, hmax: cap, ratio, minCells: graded ? minCells : 2, hLeft: p === 1 ? hLeft : size(ends[p - 1]), hRight: p === ends.length - 1 ? hRight : size(ends[p]) };
+    const own = { hmin, hmax: cap, ratio: growth, minCells: graded ? minCells : 2, hLeft: p === 1 ? hLeft : size(ends[p - 1]), hRight: p === ends.length - 1 ? hRight : size(ends[p]) };
     for (const h of taperedCells(ends[p] - ends[p - 1], own)) x.push(x[x.length - 1] + h);
     x[x.length - 1] = ends[p];
   }

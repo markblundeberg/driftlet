@@ -1238,7 +1238,8 @@ function driveOf(given, path) {
 // What region r's ports ask of its grid (grid.js regionCells; portsOf checks the ports after), in m from its left end. edges: where the windows that hold a level start and
 // stop inside it. fine: where a current changes abruptly, those edges that face another level of the same species across a gap (another window's, or a device end's contact's), and
 // the steps: where a plate stops whose charge per volt is over a hundredth of the charge c0 and the doping write (a transistor's gate; a membrane's isn't). tol: how near is the same place, in device x.
-function portPlaces(def, regions, r, species, { epsr }, RT) {
+function portPlaces(def, regions, r, species, { epsr, D, cRef }, RT) {
+  const rates = [];
   const { length, name, c0, fixedCharge } = regions[r], tol = roundOff(length, regions.slice(0, r + 1).reduce((x, reg) => x + reg.length, 0)), windows = new Map(), edges = [], fine = [], steps = [];
   const put = (list, places) => { for (const x of places) if (x > tol && x < length - tol) list.push(x); };
   const holds = (p) => (isObject(p?.species) ? Object.keys(p.species).filter((i) => (p.species[i]?.type ?? p.species[i]) === 'equilibrium') : []), add = (i, w) => windows.set(i, [...(windows.get(i) ?? []), w]);
@@ -1248,6 +1249,15 @@ function portPlaces(def, regions, r, species, { epsr }, RT) {
     const w = [p.from ?? 0, p.to ?? length];
     if (!w.every(Number.isFinite)) continue;
     for (const i of holds(p)) { add(i, w); put(edges, w); }
+    // A rate per unit η draws from a length √(Dc/rate). Use the written concentration or the charge it balances.
+    for (const [i, { name: key, z }] of species.entries()) {
+      const link = p.species?.[key];
+      if (!(D?.[i] > 0) || !(link?.type === 'conductance' || link?.type === 'exchange')) continue;
+      const rate = z ? (link.G * RT) / (z * z * FARADAY ** 2) : link.k;
+      const c = c0[i] > 0 ? c0[i] : z && -fixedCharge / z > 0 ? -fixedCharge / (z * FARADAY) : cRef[i];
+      const ell = Math.sqrt(D[i] * c / rate);
+      if (ell > 0 && ell < length) for (const x of w) if (x > tol && x < length - tol) rates.push({ x, ell, width: w[1] - w[0] });
+    }
     const held = (p.area * p.capacitance?.C) / FARADAY;
     if (held > 1e-2 * ions) { put(steps, w); dense = Math.max(dense, held); }
   }
@@ -1259,7 +1269,7 @@ function portPlaces(def, regions, r, species, { epsr }, RT) {
     }
   }
   const apart = (list) => list.sort((a, b) => a - b).filter((x, k) => !k || x - list[k - 1] > tol);
-  return edges.length || steps.length ? { edges: apart(edges), fine: apart(fine), steps: apart(steps), layer: Math.sqrt((epsr * EPS0 * RT) / (dense + ions)) / FARADAY, tol } : null;
+  return edges.length || steps.length || rates.length ? { rates, edges: apart(edges), fine: apart(fine), steps: apart(steps), layer: Math.sqrt((epsr * EPS0 * RT) / (dense + ions)) / FARADAY, tol } : null;
 }
 // A place written in device x meets a region start summed from lengths some ulps of x apart: 1e-12 of the region's length or of its far end's x, whichever is larger.
 const roundOff = (length, end) => 1e-12 * Math.max(length, Math.abs(end));
