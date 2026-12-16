@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
-import { bath, check, ohmic } from '../src/kit.js';
+import { aqueous, bath, check, half, metal as silver, ohmic } from '../src/kit.js';
 import { FARADAY as F, GAS_CONSTANT as R } from '../src/constants.js';
 import { feSpecies, metal } from './electrode-fixtures.js';
 
@@ -45,9 +45,12 @@ test('an electrode after a voltage step, and after a step of its current, beside
     interfaces: { 'Pt|water': face, 'water|Pt2': face }, contacts: { left: metalContact, right: metalContact }, grid: { hmin: f * 5e-7, hmax: 2e-6, ratio: 1.1 } }));
   const rest = [coarse.solve(), fine.solve()];
   for (const t of [1e-5, 1e-4, 1e-2]) {
-    const step = [coarse, fine].map((d, k) => d.advance({ from: rest[k], by: t, V: { left: 0.6 } })), [i, ref] = step.map((r) => r.terminals.left.current), low = 1 - i / ref;
-    assert.equal(fronts(step[1]).length, 0);
-    assert.equal(fronts(step[0]).length, low > 0.06 ? 2 : 0, `${t} s: the current ${(100 * low).toFixed(1)}% low`);
+    // (a small step's current is as far off as a large one's: the whole of it is the signal)
+    for (const V of [0.6, -1e-3]) {
+      const step = [coarse, fine].map((d, k) => d.advance({ from: rest[k], by: t, V: { left: V } })), [i, ref] = step.map((r) => r.terminals.left.current), low = 1 - i / ref;
+      assert.equal(fronts(step[1]).length, 0);
+      assert.equal(fronts(step[0]).length, Math.abs(low) > 0.06 ? 2 : 0, `${V} V, ${t} s: the current ${(100 * low).toFixed(1)}% low`);
+    }
     // (the voltage a current held from here takes, through the concentrations at the electrodes)
     const I = 0.3 * F * c * Math.sqrt(D / t), held = [coarse, fine].map((d, k) => d.advance({ from: rest[k], by: t, I: { left: I } })), short = 1 - held[0].terminals.left.V / held[1].terminals.left.V;
     assert.equal(fronts(held[0]).length, short > 0.1 ? 2 : 0, `${t} s at a held current: the voltage ${(100 * short).toFixed(1)}% low`);
@@ -55,10 +58,10 @@ test('an electrode after a voltage step, and after a step of its current, beside
   }
 });
 
-test('not said: at a steady state, at a flux\'s turning point, for a step of 3%, or for a trace beside a main flux', () => {
+test('not said: at a steady state, at rest, at a flux\'s turning point, or for a trace beside a main flux; said however small the step', () => {
   assert.deepEqual(fronts(film(1e-6, { other: true }).solve({})), []);
-  assert.deepEqual(fronts(film(0.97).advance({ to: 1e-5 })), [], 'a step of 3%');
-  assert.equal(fronts(film(0.5).advance({ to: 1e-5 })).length, 1, 'and one of half');
+  assert.deepEqual(fronts(film(1).advance({ to: 1e-5 })), []);
+  for (const c of [0.5, 0.97, 1.001, 1 - 1e-5]) assert.equal(fronts(film(c).advance({ to: 1e-5 })).length, 1, `to ${c}`);
   // two species stepping together: one warning a surface
   assert.equal(fronts(film(1e-6, { species: ['X', 'Y'] }).advance({ to: 1e-5 })).length, 1);
   // X diffusing steadily through the film, and a trace of Y, a thousandth of its flux, stepping at its inlet
@@ -108,4 +111,29 @@ test('two liquids just joined: the flux through the join, half of exact while th
   }
   for (const by of [1e-3, 1, 1000]) assert.deepEqual(fronts(joined(1).advance({ by })), [], `${by} s`);
   assert.deepEqual(fronts(joined(2).advance({ by: 1e-5 })), [], 'the same liquid twice');
+});
+
+test('a little silver plated from 10 µM: 1 mV or 100, its first 10 µs are said, and the warning\'s grids come to the closed form', () => {
+  const T0 = 298.15, U = R * T0 / F, c = 0.01, ions = { 'Ag+': c, 'K+': 1000, 'NO3-': 1000 + c }, E0 = 0.7992, rest = E0 + U * Math.log(c / 1000), t = 1e-5;
+  const dev = compile({ T: T0, library: [silver('Ag'), aqueous(Object.keys(ions), { epsr: 0, T: T0 })],
+    regions: [{ name: 'Ag', material: 'Ag', length: 1e-7 }, { name: 'sol', material: 'water', length: 1e-3, c0: ions }],
+    interfaces: { 'Ag|sol': { phi: 'uncharged', reactions: [{ ...half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }), k0: 2.5, alpha: 0.26 }] } },
+    contacts: { left: ohmic({ V: rest, carriers: ['e-'] }), right: bath(ions, { reference: 'phi', V: 0 }) } });
+  const E = dev.solve({ I: { left: 0 } }).terminals.left.V, Dag = dev.definition.materials.water.species['Ag+'].D;
+  for (const v of [-1e-3, -1e-2, 2e-3]) {
+    // j = k c (1 − e^{v/U}) e^{x²} erfc(x), x = k √(t/D)
+    const k = 2.5e-3 * Math.exp(-0.26 * (E + v - E0) / U), x = k * Math.sqrt(t / Dag);
+    let erfcx = 0;
+    for (let i = 0; i < 4000; i++) { const u = (i + 0.5) * 0.005; erfcx += (2 / Math.sqrt(Math.PI)) * Math.exp(-u * u - 2 * x * u) * 0.005; }
+    const want = -F * k * c * -Math.expm1(v / U) * erfcx;
+    let d = dev, r, rounds = 0;
+    for (; rounds < 5; rounds++) {
+      r = d.advance({ from: d.solve({ V: { left: E } }), by: t, V: { left: E + v } });
+      const off = r.terminals.left.current / want - 1, [w] = fronts(r);
+      if (!rounds) assert.ok(off > 1 && w, `${v} V: ${off}`);
+      if (!w) { assert.ok(Math.abs(off) < 0.03, `${v} V, after ${rounds} grids: ${off}`); break; }
+      d = d.regrid(w.regrid);
+    }
+    assert.ok(rounds > 0 && rounds < 4, `${rounds} grids`);
+  }
 });

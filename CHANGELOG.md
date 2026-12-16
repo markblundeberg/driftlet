@@ -31,6 +31,10 @@ on a page that already runs.
   A temperature slider is `dev.edit({ T })`, however the piece was made. A number you gave or changed stays yours, whatever it equals, and a
   piece given a `T` is still refused at another. H⁺ and OH⁻ have their own temperature slopes, so water holding them no longer asks for their D away from 25 °C.
   Liquid water's `fixed: { H2O }` goes with them, where it's the 25 °C value to within 100 J/mol: taken as written until now, beside ions at 310 K, it made neutral water's H⁺ 31% low.
+- **`particles` keeps up with a transient.** Where a frame was long beside what it showed, the dots fell behind: after one lifetime of a decay in a single frame 94 were left for 187, and in ten frames still 5% too few. They now stand for each result they are
+  stepped to, however long the frame.
+- **A probe at a face reads the side it says.** One written as `5e-6`, where the lengths before it sum to 4.9999999999999996e-6, read the far side of the boundary and said nothing. It's the near side, as documented, and `record.face` says so.
+- **A run stopped on a current where a ramp turns** (`until`) could end on 1.9 times the current a capacitor can pass, at the corner itself. It ends on the current just after the corner.
 - **A grid's `ratio` given alone keeps the default sizes.** `grid: { ratio: 1.1 }`, and `dev.regrid({ ratio: 1.1 })`, turned the grading off: 8 equal cells for the default's 54, with nothing said. With `minCells`, or at
   a ratio of 1, the cells are equal as before.
 - **A late clock no longer moves a run.** A time is one number, and at 100 s two of them closer than about 1.4e-14 s are
@@ -94,6 +98,7 @@ on a page that already runs.
 - **Two liquids just joined** say while the grid can't follow them (`grid.front`, until now said at contacts and reacting faces alone): in the first moments the flux through the join of two layers read half of what it is.
 - **A signal too fast for the grid is said** (`grid.front`). At a high frequency it dies away inside the first cell, and a porous electrode's impedance read a phase of −86° where it's −45°. `impedance()` now gives the frequency above which that
   happens, and a `regrid` that mends it. So does `advance` in the first moments after a small step on a porous electrode, or of a ramp on a transistor's gate, whose charging current read up to four times too small or half too large.
+  And a small step is judged as a large one is: 1 mV on a silver electrode in 10 µM read 2.6 times too much charge in its first 10 µs, where only steps past a few mV were said.
 - **Two warnings no longer speak out of turn.** A battery started at rest isn't said to start uncharged (`cold.sealed`): its charge is what its electrodes hold, the `c0` it was given. And `grid.front` names the moment it judged, and no longer says which way a reading is off.
 
 **Faster, and shorter**

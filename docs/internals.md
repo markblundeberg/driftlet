@@ -1425,10 +1425,12 @@ beyond the first cell. **Rejected: omitting $`D_b`$:** overlapping layers then r
 sum is written in $`c_{i,w}=c_{i,b}\exp(z_i t)`$ with the linear term apart, to keep small
 differences. The warning's `error` stays the empirical cell law.
 
-Where a plate covers the end and its neighbour, even a small change can be the entire charging current.
-For a front there (`trapped`), compare the first flow with those of the same species along the region
-and with the others at that surface. Keep it above 5% of both and clear of round-off.
-What the ions carry together must fall too: two cations changing places in a full pore charge nothing.
+A small step's front can be the entire reading: 1 mV on a silver electrode, or the current that charges a pore.
+So its size isn't asked (`trapped`). Compare the first flow with those of the same species along the region
+and with the others at that surface. Keep it above 5% of both and clear of round-off. An ion's has to be a part of the current the ions carry.
+A resistance in series hides a front, as in a thin salt film or a car battery at 260 A. So what the first cell dissipates, or half of it would at the rate the surface
+takes the species, has to be a tenth of the device's. On the docs' devices the fronts that mattered had over a fifth, and those that didn't (under 0.3% off) at most 1.3%.
+Where a plate covers the end and its neighbour, what the ions carry together must fall too: two cations changing places in a full pore charge nothing.
 The flow is the whole one, so a small step on top of a standing current through that end can go unsaid.
 At early times the share reaching the next cell grows as $`Dt/h^2`$, so its square root gives the scale for a finer grid.
 
