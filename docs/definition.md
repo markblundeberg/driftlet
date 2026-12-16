@@ -465,7 +465,7 @@ the nodes' positions. A conductor region is one cell, a wire with nothing else i
 
 A [port](terminals.md#internal-ports) holding a level (`'equilibrium'`, a contact pad) gets a node at each edge.
 On a graded grid the edges facing another pad or a contact are as fine as the region's ends. On a uniform grid they just split their cells.
-A stiff `conductance` or `exchange` link gets fine cells too, to resolve [where the current enters](terminals.md#levels-held-or-exchanged),
+A stiff `conductance` or `exchange` link on a port without gates gets fine cells too, to resolve [where the current enters](terminals.md#levels-held-or-exchanged),
 unless the grid is uniform with nodes already at the edges.
 Where a plate stops that outweighs the film's own charge (a transistor's gate; a membrane's doesn't),
 there are two nodes, a hair either side, and where ε > 0 the cells there start at the Debye length of what the gate holds at 1 V (at the default

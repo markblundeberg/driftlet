@@ -1249,11 +1249,11 @@ function portPlaces(def, regions, r, species, { epsr, D, cRef }, RT) {
     const w = [p.from ?? 0, p.to ?? length];
     if (!w.every(Number.isFinite)) continue;
     for (const i of holds(p)) { add(i, w); put(edges, w); }
-    // A rate per unit η draws from a length √(Dc/rate). Use the written concentration or the charge it balances.
-    for (const [i, { name: key, z }] of species.entries()) {
+    // A rate per unit η draws from a length √(Dc/rate). A gated membrane's G is a maximum, not its resting leak.
+    if (!Object.keys(p.gates ?? {}).length) for (const [i, { name: key, z }] of species.entries()) {
       const link = p.species?.[key];
       if (!(D?.[i] > 0) || !(link?.type === 'conductance' || link?.type === 'exchange')) continue;
-      const rate = z ? (link.G * RT) / (z * z * FARADAY ** 2) : link.k;
+      const rate = z ? (link.G * RT) / (z * z * FARADAY * FARADAY) : link.k;
       const c = c0[i] > 0 ? c0[i] : z && -fixedCharge / z > 0 ? -fixedCharge / (z * FARADAY) : cRef[i];
       const ell = Math.sqrt(D[i] * c / rate);
       if (ell > 0 && ell < length) for (const x of w) if (x > tol && x < length - tol) rates.push({ x, ell, width: w[1] - w[0] });

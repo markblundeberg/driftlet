@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY as F, GAS_CONSTANT as R } from '../src/index.js';
-import { check } from '../src/kit.js';
+import { check, hodgkinHuxley } from '../src/kit.js';
 
 const T = 300, D = 2.6e-5, n = 0.01, sigma = F ** 2 * D * n / (R * T), um = (v) => v * 1e-6;
 function film(ell, [a, b], V, grid) {
@@ -35,6 +35,13 @@ test('an aligned uniform grid stays put even for a stiff pad. A peak it misses i
   assert.equal(said(r)?.trust, 'none');
   assert.equal(check(r, { refine: false, order: false }).gridErrors, null);
   for (const grid of [undefined, { minCells: 7 }]) assert.deepEqual(film(1e4, [21.7, 22.3], 0, grid).x, film(1e4, ends, 0, grid).x);
+  // A gated membrane split into windows away from nodes must leave the axon's grid alone.
+  const area = 2 / 238e-6, { gates, species } = hodgkinHuxley({ T, area }), salt = { 'Na+': 50, 'K+': 400, 'Cl-': 450 };
+  const membrane = (a, b) => ({ region: 'axon', window: [a, b], V: 0, area, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: salt, reference: 'phi' }, gates, species });
+  const axon = (ports) => compile({ T, species: Object.keys(salt).map((name) => ({ name, z: name.endsWith('+') ? 1 : -1, cRef: 1000 })),
+    materials: { w: { epsr: 0, species: Object.fromEntries(Object.keys(salt).map((s) => [s, { D: 1e-9, mu0: 0 }])) } },
+    regions: [{ name: 'axon', material: 'w', length: 0.06, c0: salt }], ports });
+  assert.deepEqual(axon({ a: membrane(0, 0.023), b: membrane(0.023, 0.06) }).x, axon({ a: membrane(0, 0.06) }).x);
 });
 
 test('a neutral exchange linearized about c has transfer length √(Dc/k)', () => {

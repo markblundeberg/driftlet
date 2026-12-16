@@ -458,7 +458,7 @@ A port's other parts, on the same window.
   - On a graded grid the edges that face another held level are laid out as a region's
     ends. Pads 10 µm apart on a gated film: with nodes at the edges alone the current is 14% off at 0.5 V and 32% in saturation, so laid out
     0.4% and 1.2%, for 114 nodes in place of 59.
-  - **A rate link** through a window draws through a strip of width $`\ell = \sqrt{Dc/k}`$, with k per RT of affinity
+  - **A rate link** through a window without gates draws through a strip of width $`\ell = \sqrt{Dc/k}`$, with k per RT of affinity
     ($`G RT/(zF)^2`$ for a conductance). Take c from c0, the fixed charge it balances, or cRef. Where the strip is narrower than the window
     or four coarse cells and shorter than the region, start at half (ratio − 1) of it, at most a tenth, at both edges inside the region.
     Keep a uniform grid already aligned. See pad-rates.test.js for the cosh solution and the warning on coarse aligned grids.
