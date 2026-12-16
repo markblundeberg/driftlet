@@ -242,7 +242,7 @@ one region with several ports, each with its `window`, an internode's just a sma
 ([an axon in parts](#one-axon-several-ports-a-stretch-with-its-sodium-channels-blocked)).
 
 Nothing warns of a grid too coarse for the spike's front, so this template measures the speed on
-two: it comes out 3% low on 2 mm cells and 0.2% low on 0.5 mm, against 18.74 m/s on 0.125 mm
+two: it comes out 3% low on 2 mm cells (finer under the pipette) and 0.2% low on 0.5 mm, against 18.74 m/s on 0.125 mm
 cells (Hodgkin and Huxley computed 18.8), for a = 238 µm (scale $`h`$ with $`\sqrt a`$).
 
 ```js
@@ -280,13 +280,12 @@ const speeds = [2e-3, 0.5e-3].map((h) => {
   const { t } = run.trace, at = (v) => { const k = v.findIndex((x) => x > 0); return t[k - 1] - ((t[k] - t[k - 1]) * v[k - 1]) / (v[k] - v[k - 1]); };
   return 0.02 / (at(run.trace.probes[1]) - at(run.trace.probes[0]));
 });
-console.log(`${speeds[0].toFixed(2)} m/s on 2 mm cells, ${speeds[1].toFixed(2)} m/s on 0.5 mm`); // => 18.19 m/s, 18.71 m/s
+console.log(`${speeds[0].toFixed(2)} m/s on 2 mm cells, ${speeds[1].toFixed(2)} m/s on 0.5 mm`); // => 18.24 m/s, 18.71 m/s
 ```
 
 `promise: false` is per-step error control at `rtol`, without the accuracy promise on the terminal
-currents ([advance](running.md#advance)): the speed is read from φ, which no terminal reports. With
-the promise at rtol 1e-6 the same runs give 18.17 and 18.70 m/s (6 Dec 2026): the per-step tier is
-within 1e-3 here.
+currents ([advance](running.md#advance)): the speed is read from φ, which no terminal reports. On 0.5 mm cells
+the promise at rtol 1e-6 gave 18.70 m/s (6 Dec 2026), within 1e-3 of the per-step result.
 
 ## one axon, several ports: a stretch with its sodium channels blocked
 

@@ -15,14 +15,14 @@ on a page that already runs.
   resistor came out 46% low at 0.1 V and conducted 18% better one way than the other, with no warning and no estimate of it; with ε > 0 it could be 91%
   low. There's a node at each such edge now, and a neutral film is exact on any grid. With ε > 0 the corner is a Debye length wide, so the grid still matters, and it's said where a layer isn't resolved.
 - **So do pads that pass their carriers at a finite rate** (a `conductance` or an `exchange` through a window). Where the current enters in a thin strip at the pad's edge, two such pads 4 µm apart read
-  80% too much, and the check passed. The cells there now start at a tenth of that strip, √(σ/G) wide: within 2% on every grid tried, from weak pads to stiff ones. A uniform grid with nodes at the edges already stays as written,
-  and `grid.error` says when it's too coarse for the strip.
+  80% too much, and the check passed. The cells under the pad now start at a tenth of that strip, √(σ/G) wide, or less. On the default grid the error fell to 0.16%.
+  An aligned uniform grid stays as written. A solve under load and a pad's impedance even at zero bias can warn `grid.error` when it misses the strip.
 - **A gate may stop anywhere along a film.** One that stopped short of its pads read 70 to 100 times too much current on a coarse grid; one over part of a film between two contacts, 2 to 12% off, and up to 31% for a neutral film on ten cells.
   The grid has a node a hair either side of the gate's end, and where ε > 0 the cells there start at the charge's own Debye length. A right one is no longer said to have its charge off
   under the gate (`grid.debye`), and a voltage step no longer fails ("singular Schur complement") where a window ends midway between two nodes. (A gate too weak to matter, under 1% of the film's charge, adds no nodes.)
-- **What those three change in `dev.x`.** Two pads where no grid is given take 110 nodes for 55, the gap between them being as fine as the region's ends; a slider that
-  moves a pad takes 1.5 to 4 times as long a frame. On a uniform grid (`minCells` alone, or a `ratio` of 1) there's a node more at each edge that had none, and where every edge has one the grid is the same to the bit. A membrane's windows, a weak leak or a
-  reaction along one don't change it; of the docs' devices only the MOS capacitor's has changed, from 107 nodes to 115. A window narrower than a cell, refused until now, works.
+- **What those three change in `dev.x`.** Switching a terminal between V, I and a source behind R keeps every node. On a uniform grid a held pad adds at most one node per edge.
+  A stiff rate pad can add a group of cells there (two pads on seven cells, 64 nodes in one example). Matching windows along a passive cable need only a node at each join. A gated membrane and a weak leak leave the grid alone.
+  Against 2.8.0 the examples' transistor with held pads goes from 55 nodes to 114, the MOS capacitor from 107 to 115 and the coarse axon with its pipette from 31 to 36. A window narrower than a cell, refused until now, works.
 - **The charge a run passes, and the heat it makes, are right under a ramp.** Each current was right, but a resistor's says nothing of how long a step may be, and a step up or down a ramp could be booked whole at its last current:
   a triangle of current that delivers +5 mC/m² read −10.8 (`trace.total`, `passed`), a triangle of voltage on a wire or salt water 17% low in charge, and its heat up to three times too large (`dissipation(r).run`), with nothing said.
   The steps are now short enough for both, to about 0.1% and 1%. A device that stores charge (a battery, a cell with double layers) takes nearly the steps it did.
