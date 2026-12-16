@@ -31,8 +31,10 @@
 //   a composite law (SRH's two captures, a rate drawn across a diffuse layer) the step's effective
 //   pair; a light's events at its rate. Whatever else the fluxes don't account for, ∂N/∂t − (J_in − J_out) less the reactions'
 //   net, is made or unmade in the cell (a port's held level).
-// - Through a transient's frames the dots hop, react and arrive at the new result's rates. Those are the time's end's, so
-//   what the dots then stand for on average (carried with them, "stands") is a little off its N: that is made or unmade as they get there.
+// - Through a transient's frames the dots hop and arrive at the new result's rates, which are those at the time's end. Where a reaction,
+//   a light or a port makes or unmakes the species, its rates through the frame are those that bring what the dots stand for on
+//   average (carried with them, "stands") to the result's N at its end (paced). What is then left is the sampling's, not chemistry:
+//   dots added or taken away without an event (settle).
 // - Where a species is dense, dots would crowd: a cell that would hold more than `cap` of them is
 //   drawn as a sea instead (its concentration, shaded), which holds no dots but exchanges them with
 //   its neighbours as a contact's reservoir does. So a junction shows its majority carriers as seas
@@ -81,6 +83,8 @@ function view(r, what) {
   // each reaction's and rate link's one-way rates, by detailed balance from its rate and affinity
   const made = Object.fromEntries(species.map((sp) => [sp.name, new Float64Array(nn)]));
   const unmade = Object.fromEntries(species.map((sp) => [sp.name, new Float64Array(nn)]));
+  // (the nodes where anything can make or unmake each species)
+  const acts = Object.fromEntries(species.map((sp) => [sp.name, new Uint8Array(nn)]));
   const Vhat = state.driveSample ?? model.driveSample(state.controls ?? {}), acc = new Float64Array(2);
   for (const ch of L.channels) {
     const link = /^(c?link)@(\w+):(\d+)$/.exec(ch.id);
@@ -89,7 +93,9 @@ function view(r, what) {
       const rate = ch.law.value(ch.params, ch.inputs.map((a) => affine(a, state.u, state.uLo, Vhat, acc)), new Float64Array(ch.inputs.length)) * ch.scale * Vhat[ch.lamp];
       for (const e of ch.ends) {
         const p = levelAt(L, e.row);
-        if (p && p.species < species.length && e.stoich !== 0) (e.stoich > 0 ? made : unmade)[species[p.species].name][p.node] += Math.abs(e.stoich) * rate;
+        if (!p || p.species >= species.length || !(e.stoich !== 0)) continue;
+        acts[species[p.species].name][p.node] = 1;
+        (e.stoich > 0 ? made : unmade)[species[p.species].name][p.node] += Math.abs(e.stoich) * rate;
       }
       continue;
     }
@@ -109,13 +115,14 @@ function view(r, what) {
       const p = levelAt(L, e.row);
       if (!p || p.species >= species.length || !(e.stoich !== 0)) continue;
       const nm = species[p.species].name;
+      acts[nm][p.node] = 1;
       made[nm][p.node] += e.stoich > 0 ? e.stoich * fwd : -e.stoich * bwd;
       unmade[nm][p.node] += e.stoich > 0 ? e.stoich * bwd : -e.stoich * fwd;
     }
   }
   return {
     x: r.x, region: r.region, regions: spec.regions, species, c: r.c, mu: r.mu, D, flux: r.flux, T: model.RT / GAS_CONSTANT, time: r.time ?? 0,
-    interfaces, contacts, made, unmade,
+    interfaces, contacts, made, unmade, acts, state,
     // the nodes where a port holds each species' level, at whatever rate that takes
     held: Object.fromEntries(species.map((sp, i) => [sp.name, new Set(spec.ports.flatMap((p) => (p.links[i]?.type === 'equilibrium' ? p.nodes.map((n) => n.g) : [])))])),
   };
@@ -323,14 +330,16 @@ export function particles(r, opts) {
     // ∂N/∂t − (J_in − J_out) less the reactions' net. Over a time passed since the last result, ∂N/∂t is
     // their difference's, which the rates at its end don't balance: only what a port holding the level
     // makes there is taken so, and the rest is made up at that time's end (settle).
-    const made = new Float64Array(nc), unmade = new Float64Array(nc);
+    const made = new Float64Array(nc), unmade = new Float64Array(nc), acts = new Uint8Array(nc);
     lattice.forEach((cl, K) => {
       for (let g = cl.a; g <= cl.b; g++) {
         made[K] += sol.made[nm][g];
         unmade[K] += sol.unmade[nm][g];
+        acts[K] |= sol.acts[nm][g] | (sol.held[nm].has(g) ? 1 : 0);
       }
     });
-    const dt = prev && sol.time > prev.time ? sol.time - prev.time : Infinity;
+    // (another result at the same time, an edit's, leaves the time still to pass)
+    const dt = !prev || resample ? Infinity : sol.time > prev.time ? sol.time - prev.time : prev.due;
     for (let K = 0; K < nc; K++) {
       if (!on[K]) continue;
       if (Number.isFinite(dt)) {
@@ -346,7 +355,34 @@ export function particles(r, opts) {
     const share = Float64Array.from(x, (_, g) => (c[g] > 0 ? c[g] * box[g] : 0));
     // what the dots there are stand for on average (mol/m²; mean, below, carries it through a step), and how long until they should stand for N
     const stands = N.map((n, K) => (!prev || resample || prev.sea[K] || !prev.on[K] ? n : prev.stands[K]));
-    return { N, on, sea, left, right, face, up, down, made, unmade, share, time: sol.time, stands, due: resample ? Infinity : dt };
+    const F = { N, on, sea, left, right, face, up, down, made, unmade, acts, share, time: sol.time, stands, due: dt, slack: Math.max(1e-9 * dt, 8 * Number.EPSILON * sol.time) };
+    if (dt < Infinity) paced(F, dt);
+    return F;
+  }
+
+  // The rates of making and unmaking through a time dt, for the dots to stand for N at its end on average: those at its end are kept for
+  // after it. Short of N, less is unmade, then more is made; over it, less is made, then more unmade. (Each pass falls short, where
+  // the dots move or react within dt; four leave a percent or so of the difference, or it is small.)
+  function paced(F, dt) {
+    F.ends = { made: F.made, unmade: F.unmade };
+    if (!F.acts.some(Boolean)) return;
+    F.made = Float64Array.from(F.made);
+    F.unmade = Float64Array.from(F.unmade);
+    for (let pass = 0; pass < 4; pass++) {
+      mean(F, dt).forEach((m, K) => {
+        const n = F.N[K];
+        if (!F.acts[K] || !F.on[K] || F.sea[K] || !(n > 0)) return;
+        if (m > n) {
+          const less = Math.min(F.made[K], (m - n) / dt), left = m - less * dt;
+          F.made[K] -= less;
+          if (left > n) F.unmade[K] += (n * Math.log(left / n)) / dt;
+        } else {
+          const less = m > 0 ? Math.min(F.unmade[K], (n * Math.log(n / m)) / dt) : 0, left = m * Math.exp((less * dt) / n);
+          F.unmade[K] -= less;
+          if (left < n) F.made[K] += (n - left) / dt;
+        }
+      });
+    }
   }
 
   /**
@@ -362,7 +398,9 @@ export function particles(r, opts) {
     options('particles: update', opts, ['resample']);
     const v = view(next, 'particles: update');
     for (const nm of names) need(v.c[nm], `particles: update: the new result has no species ${JSON.stringify(nm)}`);
-    return apply(v, opts?.resample === true);
+    const again = opts?.resample === true;
+    if (!again && v.state === sol.state) return swarm; // (the same result twice, as a page that draws itself again gives it)
+    return apply(v, again || v.time < sol.time); // (a clock that went back: no path in time to follow)
   }
   function apply(v, resample) {
     sol = v;
@@ -434,30 +472,24 @@ export function particles(r, opts) {
     swarm.events = [];
     need(dt !== Infinity, 'particles: step(dt) takes a finite time (s), got Infinity');
     if (!(dt > 0)) return swarm;
-    const { due } = S[names[0]], first = due <= dt * (1 + 1e-9) ? Math.min(due, dt) : dt;
+    // (a step as long as the results are apart, however the two were rounded, ends at the new one)
+    const { due, slack } = S[names[0]], there = due <= dt + slack, first = there ? Math.min(due, dt) : dt;
     move(first, maxHops);
     for (const nm of names) S[nm].due -= first;
-    if (first === due || S[names[0]].due <= 0) settle();
-    if (dt - first > 1e-9 * dt) move(dt - first, maxHops);
+    if (there) settle();
+    if (dt - first > slack) move(dt - first, maxHops);
     return swarm;
   }
-  // The time to the result is up: the dots are a sample of its N. Its rates are those at the time's end, so what they left the dots
-  // short of N, or over it, on average, is made or unmade now.
+  // The time to the result is up: the dots are a sample of its N, and go on at its own rates. What they're still short of N by, or over
+  // it, on average, is the sampling's: no event.
   function settle() {
     for (const nm of names) {
       const F = S[nm], w = swarm.weight[nm];
       F.due = Infinity;
-      swarm.dots = swarm.dots.filter((d) => {
-        if (d.species !== nm || !(random() * F.stands[d.cell] > F.N[d.cell])) return true;
-        swarm.events.push({ species: nm, kind: 'unmade', x: d.x });
-        return false;
-      });
+      if (F.ends) ({ made: F.made, unmade: F.unmade } = F.ends);
+      swarm.dots = swarm.dots.filter((d) => d.species !== nm || !(random() * F.stands[d.cell] > F.N[d.cell]));
       F.N.forEach((n, K) => {
-        if (F.on[K] && !F.sea[K]) for (let j = poisson(Math.max(0, n - F.stands[K]) / w); j > 0; j--) {
-          const d = dot(nm, K);
-          swarm.dots.push(d);
-          swarm.events.push({ species: nm, kind: 'made', x: d.x });
-        }
+        if (F.on[K] && !F.sea[K]) for (let j = poisson(Math.max(0, n - F.stands[K]) / w); j > 0; j--) swarm.dots.push(dot(nm, K));
       });
       F.stands = Float64Array.from(F.N);
     }

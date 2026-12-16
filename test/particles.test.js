@@ -116,6 +116,28 @@ test('through a transient the dots are its concentration however long a frame is
   }
 });
 
+test('a light brightening through a frame makes its dots and unmakes none, however the step is rounded, split or the result given again', () => {
+  // c goes from 1 to 6 mol/m³ in 0.1 s: 100 dots, and 500 made.
+  const L = 1e-3, dev = compile({ T, species: [{ name: 'X', z: 0, cRef: 1 }], materials: { gel: { epsr: 0, species: { X: { D: 1e-10, mu0: 0 } } } }, regions: [{ name: 'gel', material: 'gel', length: L, c0: { X: 1 } }],
+    contacts: { left: { phi: 'uncharged' }, right: { phi: 'uncharged' } }, light: { lamp: { material: 'gel', makes: 'X', rate: 100 } } });
+  const a = dev.advance({ by: 0.2, light: { lamp: 0 } }), b = dev.advance({ from: a, by: 0.1, light: { lamp: { t: [0.2, 0.3], values: [0, 1] } } });
+  assert.ok(b.time - a.time > 0.1, 'the clock\'s rounding');
+  for (const steps of [[0.1], [b.time - a.time], [0.05, 0.05], [0, 0.1]]) for (const times of [1, 2]) {
+    let n = 0, made = 0;
+    for (let j = 1; j <= 100; j++) {
+      const sw = particles(a, { weight: L / 100, cells: 3, random: seeded(7919 * j) });
+      for (let k = 0; k < times; k++) sw.update(b);
+      for (const dt of steps) for (const ev of sw.step(dt).events) { assert.equal(ev.kind, 'made'); made++; }
+      n += sw.dots.length;
+    }
+    within(n / 100, 600, `${steps}, given ${times} times: dots`, Math.sqrt(6));
+    within(made / 100, 500, 'made', Math.sqrt(5));
+  }
+  // a clock set back: the dots are the earlier state's
+  const sw = particles(a, { weight: L / 100, cells: 3, random: seeded(5) });
+  within(sw.update(b).step(0.1).update(a).dots.length, 100, 'back at the start');
+});
+
 test('through a transient of diffusion alone, the dots fill each cell as it does, and all but none are made or unmade', () => {
   const L = 1e-4, dev = compile({ ...gel(L), regions: [{ name: 'gel', material: 'gel', length: L, c0: { X: 0.1 } }] });
   for (const [by, n] of [[1, 1], [1, 4], [0.2, 5]]) { // (L²/D = 10 s)
