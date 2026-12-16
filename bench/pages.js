@@ -26,7 +26,7 @@ import { draw, idOf, library, play, shrink, sort, tellOf } from './page-session.
 
 export const PLANTS = {
   drift: 'back: a terminal 5 mV from where it was', stuck: "refused: the page doesn't come back", slip: 'frames: one in seven at 20 mV more than its slider',
-  late: 'picture: an answer not at its slider', stale: "warning: one whose cause is gone", coarse: 'number: a current 10% off its grid, solved or in a run', overrun: 'frames: run past the level they were to stop at', quiet: "warning: a run that falls behind and doesn't say so", mute: 'error: a refusal without its code',
+  late: 'picture: an answer not at its slider', stale: "warning: one whose cause is gone", booked: "sums: a run's charge 10% off", coarse: 'number: a current 10% off its grid, solved or in a run', overrun: 'frames: run past the level they were to stop at', quiet: "warning: a run that falls behind and doesn't say so", mute: 'error: a refusal without its code',
   throw: 'error: an unhandled rejection', slow: 'slow: 400 ms more a frame',
 };
 const argv = process.argv.slice(2), flag = (name, dflt) => { const k = argv.indexOf(`--${name}`); return k >= 0 ? argv[k + 1] : dflt; };
@@ -37,7 +37,7 @@ const options = { plant: flag('plant') ?? null }, only = flag('device');
 // --- what a run has found, kept small however long it goes on: by cause, its count, its devices, the first numbers, the worst of it, and the sessions cut down.
 // Its file is its JSON, and any two can be joined. A session out of the box (page-session.js boxOf) is counted there alone.
 const ORDER = [
-  ['A NUMBER OFF by over 2% or 5 mV, and nothing said', (c) => c === 'number' || c === 'frames'],
+  ['A NUMBER OFF by over 2% or 5 mV, and nothing said', (c) => c === 'number' || c === 'frames' || c === 'sums'],
   ['WRONG: what a page shows or says', (c) => ['back', 'picture', 'warning'].includes(c)],
   ['BROKEN: thrown, unhandled, hung or dead', (c) => c === 'error' || c === 'died'],
   ['REFUSED, where a better way answers: a fresh page, one call, frames, the slider back', (c, what) => c === 'refused' && /where |doesn't|on a fresh page/.test(what)],
@@ -47,7 +47,7 @@ const ORDER = [
   ['A LIMIT named, a fresh page too: an answer to show (is it true?)', (c) => c === 'refused'],
   ['TWO steady states, and the page ends in either: is the device one that has two?', (c) => c === 'two rests'],
 ];
-const WRONG = ['number', 'back', 'frames', 'picture', 'warning', 'error', 'died'];
+const WRONG = ['number', 'sums', 'back', 'frames', 'picture', 'warning', 'error', 'died'];
 const size = (v) => (v === undefined || v === null ? '' : v >= 1000 ? v.toExponential(1) : String(Number(v.toPrecision(2))));
 const count = (m, x, n = 1) => { m[x] = (m[x] ?? 0) + n; }, most = (m, n = 6) => { const all = Object.entries(m).sort((a, b) => b[1] - a[1]); return `${all.slice(0, n).map(([x, c]) => (c > 1 ? `${x} ×${c}` : x)).join(', ')}${all.length > n ? `, ${all.length - n} more` : ''}`; };
 const add2 = (a, b) => { for (const [k, v] of Object.entries(b ?? {})) { if (typeof v === 'object') add2((a[k] ??= {}), v); else a[k] = (a[k] ?? 0) + v; } return a; };

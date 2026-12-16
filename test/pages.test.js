@@ -57,6 +57,7 @@ test('each check finds the fault planted for it', async () => {
     ['stale', page(), /^warning: still says grid\.error/],
     ['coarse', page(), /^number: a current off a grid twice as fine/],
     ['coarse', running({ script: [{ do: 'play', frames: 5 }] }), /^number: a current off in a run/],
+    ['booked', running({ script: [{ do: 'wave', c: 0, shape: 'scan', size: 0.2, period: 12, frames: 8 }] }), /^sums: the charge a run passed is off/],
     ['overrun', battery, 'frames: frames ran past a level one call stops at'],
     ['quiet', running({ by: 0.03, budgetMs: 4, script: [{ do: 'wave', c: 0, shape: 'square', size: 0.2, period: 3, frames: 20 }] }), /^warning: the run falls behind its page/],
     ['mute', past, 'error: a refusal without its code (a solve)'],

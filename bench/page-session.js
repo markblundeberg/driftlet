@@ -15,6 +15,7 @@
 //             twice as fine (and four times, to be sure the grid is why), and a run's first stretch from rest on such a grid
 //   back      every slider home again: the state the page opened with; and wherever the script stopped, a fresh page's at the same settings
 //   frames    a run in frames against the same drive as one call and at a tenth of its tolerance; a stop by until, its moment and its level
+//   sums      the charge a run passed and the heat it made, against its own at four hundred steps: right currents at its steps' ends say nothing of them
 //   picture   what's drawn is the sliders' setting, finite, and draws; a record's rows are the run's
 //   warning   the page that came home says what it said at first, no more and no less; a run that falls behind its page says so; the check button agrees
 //   error     nothing thrown, rejected or unreadable; a refusal has its code and a reason
@@ -759,7 +760,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
       let g = seg;
       begin();
       // (a hardware drag cuts a run at every event: of the stretches long enough to draw the first two are judged, and every other one to the eighth: a third of the bench's time)
-      if (!after('frames', 'loose', 'slow', 'number', 'refused')) return;
+      if (!after('frames', 'loose', 'slow', 'number', 'refused', 'sums')) return;
       if (g?.until && g.ends.length && !late() && after('frames')) await priced('until', () => stopsAlike(g));
       if (!g || g.ends.length < 4 || late()) return;
       if (judgedCalls++ > 1 && (judgedCalls % 2 || judgedCalls > 8)) return;
@@ -820,6 +821,21 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
           const p = s.promise ? null : local.advance(asCall(g, { to, promise: false, record: { times } })), loose = p?.ok ? worstOf(traced(p), ref, near) : null;
           if (loose && loose.size > 0.5 * worst.size) fault('loose', `${what} off, one call without the promise too`, { size: worst.size, text: worst.text });
           else fault('frames', `${what} off in frames, where one call ${s.promise ? 'is right, under the promise' : 'without the promise is right'}`, { size: worst.size, text: worst.text });
+        }
+      }
+      // (the drive moving: at one value nothing is lost)
+      if (after('sums') && g.tracks.some((k) => k.values.some((v) => v !== k.values[0]))) {
+        const summed = (o) => local.advance(asCall(g, { to, promise: s.promise, ...(s.rtol && { rtol: s.rtol }), record: { times: [to] }, ...o })), heat = (q) => lib.dissipation(q).run.total - (g.r0.terminals && g.r0.state.energy ? lib.dissipation(g.r0).run.total : 0);
+        const quick = summed({ numerics: REF }), fine = quick.ok && summed({ maxStep: (to - from) / 400, record: { times } });
+        if (!fine?.ok) unjudged('sums', 'one of the two calls refuses');
+        else {
+          judged('sums');
+          for (const n of Object.keys(fine.terminals)) {
+            const { passed } = fine.trace.terminals[n], most = passed.reduce((m, v, i) => m + (i ? Math.abs(v - passed[i - 1]) : 0), 0), got = quick.trace.total[n] * (plant === 'booked' ? 1.1 : 1), apart = Math.abs(got - fine.trace.total[n]);
+            if (apart > 0.02 * most && apart > 1e-6 * gross * (to - from) + 1e-9 * s.area * (to - from)) fault('sums', 'the charge a run passed is off its own at fine steps', { size: apart / most, text: `${n}: ${got} C/m², ${fine.trace.total[n]} in 400 steps and more` });
+          }
+          const a = heat(quick), b = heat(fine);
+          if (g.r0.terminals && Math.abs(a - b) > 0.03 * Math.abs(b) && Math.abs(b) > 1e-12 * s.area) fault('sums', 'the heat a run made is off its own at fine steps', { size: Math.abs(a / b - 1), text: `${a} J/m², ${b} in 400 steps and more` });
         }
       }
       // (frames without the promise beside one call without it: a promised call's steps would hide frames that crawl)
@@ -1037,7 +1053,7 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
     }
   } catch (e) {
     // (the fuzzer's own, or the library's thrown where a page would not be calling)
-    fault('error', `threw in the session: ${plain(first(e))}`, { text: String(e?.stack ?? e).split('\n').slice(0, 4).join(' | ') });
+    fault('error', `threw in the session: ${plain(first(e))}`, { text: String(e?.stack ?? e).split("\n").slice(0, 14).join(' | ') });
     return { faults, stats, notes };
   } finally {
     try { page?.close(); } catch { /* closing twice */ }
