@@ -11,6 +11,7 @@
 //   source, one number for every source; a source an edit takes away takes its own along). It
 //   is a warm solve from the last good state with no recompile; if that fails, a cold solve of the
 //   device at the whole drive; if that fails too, the last good result stays (info.failed, its reason).
+//   An answer after one refused so (a set() or an edit()), and not asked for again, says that it leaves it out: 'live.left-out'.
 // - edit(patch): a hardware change, as dev.edit(patch) ('/'-paths by name): the edited device, the last
 //   good state carried to it and solved at the drive; failing that, a cold solve of the edited device;
 //   failing that, the device as it was and its last good result. Where the last good result is a
@@ -40,14 +41,14 @@
 // (reportError, or console.error) without stopping the device. close() stops the worker; every
 // promise owed, and every call after, resolves failed.
 // Without a worker, each step waits a macrotask first (setTimeout 0), so the page paints and takes
-// input between solves. With worker: true, where the page's policy or the browser refuses the Worker, the
+// input between solves; with one, the end of the page's own task, so what it asked for in one go is one step there too. With worker: true, where the page's policy or the browser refuses the Worker, the
 // device runs so instead, and info.worker is false. budgetMs bounds an advance frame; a solve runs to its answer (in a worker it
 // never blocks the page).
 import { compile, CallError, controlsAfter, lightOf, lightSources, starts } from './api.js';
-import { isWave } from './api-definition.js';
+import { isWave, editDefinition } from './api-definition.js';
 import { startInWorker, oneWorker } from './worker-device.js';
 import { need, isObj, options } from './kit-error.js';
-import { coded } from './plain-words.js';
+import { coded, fig } from './plain-words.js';
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -90,6 +91,23 @@ function merged(drive, c, device) {
   return out;
 }
 const DRIVES = [...KINDS, 'light'];
+// what the page asked for, was refused, and hasn't asked for since or taken back: its controls not those in force, its edits by path
+function leftOut(wanted, refusedEdits, drive, def, r) {
+  const out = [];
+  for (const k of DRIVES) for (const [t, v] of Object.entries(wanted[k])) {
+    const at = k === 'light' ? r.light?.[t] : r.terminals[t], here = at && { V: at.V, I: at.current, light: at.multiple }[k];
+    if (!at || drive[k][t] === v || here === v) continue;
+    out.push(k === 'V' ? `${fig(v, 4)} V at the '${t}' terminal (here ${fig(here, 4)} V)` : k === 'light' ? `${fig(v, 4)} times the light` : `${k === 'I' ? 'a current' : 'a resistance'} of ${fig(v, 4)} at the '${t}' terminal`);
+  }
+  // (an edit to what is there already is in the answer; the kit's note of who gave a number aside)
+  const text = (d) => JSON.stringify(d, (k, v) => (k === 'own' ? undefined : v)), there = ([path, value]) => { try { return text(editDefinition(def, { [path]: value })) === text(def); } catch { return false; } };
+  for (const e of refusedEdits) if (!there(e)) out.push(`a new value of '${e[0]}'`);
+  if (!out.length) return null;
+  return {
+    code: 'live.left-out', message: `This doesn't show a change that was refused before: ${out[0]}${out.length > 1 ? `, and ${out.length - 1} more` : ''}.`,
+    fix: 'Make that change again (the same set() or edit()), or put its slider back to what is shown, with a set() or edit() too.', detail: `refused by a solve, and not in the answer: ${out.join('; ')}`,
+  };
+}
 // a frame's controls as it leaves them: each wave at its value where the frame stopped
 function left(o, state, device) {
   const now = controlsAfter(state), light = o.light === undefined ? undefined : lightOf('live.advance', o.light, lightSources(device.definition.light), { waves: true });
@@ -158,6 +176,9 @@ export function live(def, opts) {
   const undriven = () => ({ V: {}, I: {}, R: {}, light: {} });
   // (drive: the controls in force; asked: those set() named, so that one that changes them is solved for)
   let drive = undriven(), asked = undriven();
+  // (wanted: every control the page has asked for, a refused one too; refusedEdits: the edits refused, by path)
+  let wanted = undriven(), refusedEdits = new Map();
+  const complete = (r) => { const w = leftOut(wanted, refusedEdits, drive, device.definition, r); if (w) r.warnings.push(w); return r; };
   let queue = [], busy = false;
   // (result and device read-only: a page that wrote lv.result would have been warmed from its own value)
   const aside = (verb) => { need(!closed, `live: ${verb}() after close()`); need(device !== null, `live: ${verb}() is the device's, and there is none ${compileError ? `(${compileError.message})` : 'before the first result: call it in onresult, or after await dev.ready'}`); return /** @type {any} */ (device); };
@@ -224,7 +245,7 @@ export function live(def, opts) {
     busy = true;
     try {
       while (queue.length && !closed) {
-        if (local) await pause();
+        await (local ? pause() : null);
         if (closed || !queue.length) break;
         const { kind } = queue[0];
         let n = 1;
@@ -305,7 +326,7 @@ export function live(def, opts) {
     }
     if (device && device !== next && !local) retire(device);
     device = next;
-    drive = undriven(); asked = undriven();
+    drive = undriven(); asked = undriven(); wanted = undriven(); refusedEdits = new Map();
     return { result: r, info: infoOf(r, 'cold') };
   }
 
@@ -315,7 +336,7 @@ export function live(def, opts) {
   // queued set()s and edit()s, together: edits in order, controls merged, one solve
   async function changes(batch) {
     if (!device) return { error: compileError ? `${compileError.name ?? 'Error'}: ${compileError.message}` : 'the live device has no device' };
-    const errors = batch.map(() => undefined);
+    const errors = batch.map(() => undefined), before = wanted;
     let next = device, nextDrive = drive, nextAsked = asked, edited = false;
     // (an edited device no longer wanted, released in its worker at once rather than when the page's
     // side collects it: a FinalizationRegistry may wait for a major collection, which a page that
@@ -326,7 +347,7 @@ export function live(def, opts) {
       if (j.kind === 'set') {
         const why = controlsError(j.arg, next);
         if (why) errors[k] = why;
-        else { const to = merged(nextDrive, j.arg, next); if (!sameDrive(to, nextDrive)) nextDrive = to; nextAsked = merged(nextAsked, j.arg, next); }
+        else { const to = merged(nextDrive, j.arg, next); if (!sameDrive(to, nextDrive)) nextDrive = to; nextAsked = merged(nextAsked, j.arg, next); wanted = merged(wanted, j.arg, next); }
       } else {
         try {
           const was = next;
@@ -344,6 +365,9 @@ export function live(def, opts) {
       const kept = new Set(Object.keys(next.definition.light ?? {})), light = Object.fromEntries(Object.entries(nextDrive.light).filter(([name]) => kept.has(name)));
       if (Object.keys(light).length < Object.keys(nextDrive.light).length) nextDrive = { ...nextDrive, light };
     }
+    const edits = batch.flatMap((j, k) => (j.kind === 'edit' && !errors[k] ? Object.entries(j.arg) : []));
+    // (refused as a whole: what was asked for stays wanted, until it is asked for again or otherwise)
+    const no = (out) => { drop(next); for (const [path, value] of edits) refusedEdits.set(path, value); return { errors, ...out }; };
     const ctl = callControls(nextDrive), good = last, said = (error) => `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
     let r = null, start = 'cold';
     try {
@@ -366,8 +390,7 @@ export function live(def, opts) {
           // (in the middle of a transient a cold solve would be another run: its clock at 0, its drive and its amounts the
           // definition's. The last frame stays, and the device it is of)
           if (!from && transient(good)) {
-            drop(next);
-            return { errors, reason: coded("That change can't be carried into a run under way, so the run stays as it was before it.", 'carry.not-found'), code: 'carry.not-found', fix: `The edit can't be carried on from this frame (${why}): start the edited device afresh with define().`, detail: refusal?.detail ?? why };
+            return no({ reason: coded("That change can't be carried into a run under way, so the run stays as it was before it.", 'carry.not-found'), code: 'carry.not-found', fix: `The edit can't be carried on from this frame (${why}): start the edited device afresh with define().`, detail: refusal?.detail ?? why });
           }
         }
         // (a transient frame's state, edited and carried, is the transient's: returned as carried, the
@@ -396,23 +419,24 @@ export function live(def, opts) {
       }
       // cold: the device's own start, at the whole drive
       // (not where the warm solve tried that very start too, after the state's: steady.js ownCold)
-      if (r && !r.ok && r.diagnostics?.ownCold) { drop(next); return { errors, ...refused(r) }; }
+      if (r && !r.ok && r.diagnostics?.ownCold) return no(refused(r));
       if (!r?.ok) {
         const warm = r;
         r = await next.solve(ctl);
         start = 'cold';
-        if (!r.ok) { drop(next); return { errors, ...refused(told(warm, r)) }; }
+        if (!r.ok) return no(refused(told(warm, r)));
       }
     } catch (error) {
       // (a wrong drive: the solve's own refusal, a CallError naming the fix)
-      drop(next);
+      drop(next); wanted = before;
       return { errors, error: said(error) };
     }
     const was = device;
     device = next;
     if (!local && was !== next) was.release();
     drive = nextDrive; asked = nextAsked;
-    return { errors, result: r, info: infoOf(r, start) };
+    for (const p of refusedEdits.keys()) if (edits.some(([path]) => p === path || p.startsWith(`${path}/`))) refusedEdits.delete(p);
+    return { errors, result: complete(r), info: infoOf(r, start) };
   }
 
   // one frame of a transient from the last result
@@ -431,9 +455,10 @@ export function live(def, opts) {
     }
     if (!r.ok) return refused(r);
     // (the controls it leaves in force are the device's, so a set() of another terminal's leaves them alone)
-    const to = merged(drive, left(o, r.state, device), device);
+    const now = left(o, r.state, device), to = merged(drive, now, device);
     if (!sameDrive(to, drive)) drive = to;
-    return { result: r, info: infoOf(r, 'stepped') };
+    wanted = merged(wanted, now, device);
+    return { result: complete(r), info: infoOf(r, 'stepped') };
   }
 
   api.ready = enqueue('initial', def);

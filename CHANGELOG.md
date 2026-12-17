@@ -83,6 +83,9 @@ on a page that already runs.
 
 **What was silent, or wrongly said, speaks up**
 
+- **A picture that isn't at its sliders says so.** In `live()`, a slider moved past what the device can do was refused, and then another slider's answer came back
+  at the first one's old value with nothing said. It says now what it leaves out (`live.left-out`), until that change is made again or its slider is put back with a `set()`. And with `worker: true`, calls made in one go
+  (a reset button's `set()` and `edit()`) are one step, as they are without a worker: the first could be refused for want of the second.
 - **A page that stops on a driftlet error says so.** An error nothing catches (a definition refused as the page loads) left a blank figure and a line in a console nobody opens: 8 of 122 test pages. It's now a bar along the window's
   foot, with the message to paste to whoever made the page, or to the AI that did. Catching the error, or `preventDefault()` on the window's `error` event, keeps it off.
 - **A cell solved for a steady state at a voltage says when that state is the cell run flat** (`steady.run-flat`): a zinc and a copper plate in juice, where a page drew a current of 0 at every voltage. To see it deliver, `advance` from rest.

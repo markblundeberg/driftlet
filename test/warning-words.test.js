@@ -297,7 +297,7 @@ test('every code the source can say is raised above, and is in the table a reade
   assert.deepEqual([...codes, ...refusals].filter((c) => !listed.has(c) && !c.startsWith('units.')), [], 'not in codes.md');
   assert.deepEqual([...listed].filter((c) => !codes.has(c) && !refusals.has(c)), [], 'in codes.md, and said nowhere');
   // (made without a device here, or elsewhere: the two above, live's own, describe's, and the gates' rates, kit-helpers')
-  const raised = new Set([...Object.keys(CASES).map((n) => n.split(',')[0]), 'stability.left', 'carry.current', 'carry.not-found', 'transport.doping-mobility']);
+  const raised = new Set([...Object.keys(CASES).map((n) => n.split(',')[0]), 'stability.left', 'carry.current', 'carry.not-found', 'live.left-out', 'transport.doping-mobility']);
   assert.deepEqual([...codes].filter((c) => !raised.has(c)), [], 'never raised here');
 });
 

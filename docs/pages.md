@@ -49,6 +49,8 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   the last good one and `info.failed` and `info.reason` (with the call's `code`, `fix` and `detail`), so a page that listens only there sees a
   failure (one that ignores `info.failed` redraws what it had; `result` is `null` before any).
   A change refused among others taken with it has such a call of its own, after their answer.
+  Where a solve refused a change (a V past what the device can pass), the next slider's answer is still at the old
+  V, and says so (warning `live.left-out`) until that change is made again or its slider is put back with a `set()`.
 - Changes run one at a time. Queued `set()` and `edit()` calls run together, with edits in order
   and controls merged. For consecutive queued `define()` calls, only the latest definition is
   compiled and solved, and all those callers receive that answer. The initial solve, drive and

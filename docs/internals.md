@@ -1783,6 +1783,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `carry.charge`, `carry.amount` | a held voltage's stored charge, or a conserved total, the carry moved past 1e-9 | `carry.charge` on a regrid, or by 1% or less (a conserved amount never: edits add up) |
 | `carry.c0` | an edit gave a region another `c0`, which a carried state doesn't read | |
 | `carry.current` | the carried state's current couldn't be read | |
+| `live.left-out` | a `live()` answer not at a control, or without an edit, that the page asked for and a solve refused | |
 | `definition.trace` | 0 of an ion or a molecule in a bath or a `c0`, taken as 1e-6 of the most of it anywhere in the device (a `c0`'s by the `c0`s first), or, where there is none, of the most of any ion, balanced on the place's most abundant ion | but for a bath's reference ion, a bath whose ions are all traces, or an ion a face's or a port's link passes |
 | `definition.profile` | a table covering under half its region | |
 | `definition.mu0T` | μ° for another temperature, where something reads them | within 2 K (some 5 mV) |

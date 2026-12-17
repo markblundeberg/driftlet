@@ -17,6 +17,8 @@ import { live, aqueous, bath, AgAgCl, units, KitError, semiconductor, metal, ohm
 import { nodeWorker, diode } from './worker-fixtures.js';
 import { saltDef, saltTau } from './api-fixtures.js';
 import { batteryParticle } from './host-fixtures.js';
+import { coded } from '../src/plain-words.js';
+import { problems } from './page-words.js';
 import { FARADAY, GAS_CONSTANT, EPS0 } from '../src/constants.js';
 
 // (a promise that never settles fails the test, its timer cleared when it does settle)
@@ -207,6 +209,41 @@ test('a change refused among others that are solved is told to onresult too, aft
 
 // live() closed the old device's Worker when a definition replaced it: given a Worker itself, not what starts one, that was
 // the new device's too, and every call after waited for good.
+// (a cell whose salt runs out past some current: ten times the salt and it carries it. A refusal's line was gone at the next slider's
+// answer, which stood at the old current with nothing said; and in a Worker a reset's two calls were two steps, the first of them refused)
+test('an answer that leaves out a change refused before says so, until it is asked for again; what a page asks for in one go is one step', async () => {
+  // (a closed salt between electrodes reversible to its cation: at most 4FDc/L passes, 154 A/m² here)
+  const D = 'materials/liquid/species/Li+/D', salt = (f) => ({ [D]: f * 4e-11, 'materials/liquid/species/X-/D': f * 8e-11 }), end = { V: 0, terminal: 'Li+', phi: 'bulk', species: { 'Li+': { type: 'equilibrium', offset: 0 } } };
+  const cell = { T: 298.15, species: [{ name: 'Li+', z: 1, cRef: 1000 }, { name: 'X-', z: -1, cRef: 1000 }], materials: { liquid: { epsr: 0, species: { 'Li+': { D: 4e-11, mu0: 0 }, 'X-': { D: 8e-11, mu0: 0 } } } },
+    regions: [{ name: 'liquid', material: 'liquid', length: 1e-4, c0: { 'Li+': 1000, 'X-': 1000 } }], contacts: { left: end, right: end }, grid: { hmin: 1e-6, hmax: 4e-6 } };
+  for (const worker of [false, nodeWorker]) {
+    const dev = live(cell, { worker }), codes = ({ info }) => (info.warnings ?? []).filter((w) => w.code === 'live.left-out');
+    try {
+      await within(dev.ready);
+      const far = await within(dev.set({ I: { right: 2000 } }));
+      assert.ok(far.info.failed && far.info.code === 'limit.depleted', JSON.stringify(far.info));
+      const other = await within(dev.edit(salt(1.1))), [w] = codes(other);
+      assert.ok(!other.info.failed && Math.abs(other.result.terminals.right.current) < 1e-6);
+      assert.match(w.message, /a current of 2000 at the 'right' terminal/);
+      assert.deepEqual(problems({ ...w, message: coded(w.message, w.code) }), []);
+      assert.match(statusLine(other.info), /refused before.*\(live\.left-out\)$/);
+      // (the slider put back, with a call: nothing is left out)
+      assert.deepEqual(codes(await within(dev.set({ I: { right: 0 } }))), []);
+      // (nor is an edit, refused beside a current, to what was there already)
+      assert.ok((await within(Promise.all([dev.set({ I: { right: 2000 } }), dev.edit(salt(1.1))])))[1].info.failed);
+      assert.deepEqual(codes(await within(dev.set({ I: { right: 5 } }))), []);
+      // an edit refused at a current it can't carry, and the current then moved
+      await within(dev.set({ I: { right: 100 } }));
+      assert.ok((await within(dev.edit(salt(0.1)))).info.failed);
+      const moved = await within(dev.set({ I: { right: 90 } }));
+      assert.match(codes(moved)[0].message, new RegExp(`a new value of '${D.replace('+', '\\+')}', and 1 more\\.`));
+      // and the two sliders set in one go, where either alone is refused
+      const both = await within(Promise.all([dev.set({ I: { right: 2000 } }), dev.edit(salt(1e3))]));
+      for (const q of both) { assert.ok(!q.info.failed, q.info.reason); assert.deepEqual(codes(q), []); assert.ok(Math.abs(q.result.terminals.right.current - 2000) < 1e-3); }
+    } finally { dev.close(); }
+  }
+});
+
 test('a Worker given as itself runs one definition after another, a refused one too, and ends with close()', async () => {
   const w = nodeWorker(), ended = [], dev = live({ ...diode(), regions: [] }, { worker: { addEventListener: w.addEventListener, postMessage: w.postMessage, terminate: () => { ended.push(1); return w.terminate(); } } });
   try {

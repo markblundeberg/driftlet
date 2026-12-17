@@ -53,5 +53,6 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `stability.undecided`, `stability.modes`, `stability.failed` | `contour: true`, or disturb it and `advance` |
 | `stability.counted` | nothing: it says what the verdict rests on, behind a resistance or at a held current |
 | `drive.unsupported` | hold that terminal's `V` |
+| `live.left-out` | the refused change again, or its slider put back to what is shown, with a `set()` or an `edit()` |
 | `call.refused` | a mistake in the call: its reason says which, in the code's own words |
 | `carry.restart`, `advance.split-unread`, `advance.gauss-fallback`, `advance.change-floor`, `stability.left` | nothing: always notes |
