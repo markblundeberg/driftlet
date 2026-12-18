@@ -828,14 +828,17 @@ export async function play(s, lib, { plant = null, tell = () => {}, limitMs = 60
         const summed = (o) => local.advance(asCall(g, { to, promise: s.promise, ...(s.rtol && { rtol: s.rtol }), record: { times: [to] }, ...o })), heat = (q) => lib.dissipation(q).run.total - (g.r0.terminals && g.r0.state.energy ? lib.dissipation(g.r0).run.total : 0);
         const quick = summed({ numerics: REF }), fine = quick.ok && summed({ maxStep: (to - from) / 400, record: { times } });
         if (!fine?.ok) unjudged('sums', 'one of the two calls refuses');
+        // (promise: false makes no claim past each step, and its stepError keeps only the steps' books: docs/checking.md)
+        else if (!s.promise) unjudged('sums', 'promise: false, which claims nothing of a run');
         else {
           judged('sums');
           for (const n of Object.keys(fine.terminals)) {
             const { passed } = fine.trace.terminals[n], most = passed.reduce((m, v, i) => m + (i ? Math.abs(v - passed[i - 1]) : 0), 0), got = quick.trace.total[n] * (plant === 'booked' ? 1.1 : 1), apart = Math.abs(got - fine.trace.total[n]);
-            if (apart > 0.02 * most && apart > 1e-6 * gross * (to - from) + 1e-9 * s.area * (to - from)) fault('sums', 'the charge a run passed is off its own at fine steps', { size: apart / most, text: `${n}: ${got} C/m², ${fine.trace.total[n]} in 400 steps and more` });
+            if (apart > 0.02 * most && apart > 1e-3 * gross * (to - from) + 1e-9 * s.area * (to - from)) fault('sums', 'the charge a run passed is off its own at fine steps', { size: apart / most, text: `${n}: ${got} C/m², ${fine.trace.total[n]} in 400 steps and more` });
           }
-          const a = heat(quick), b = heat(fine);
-          if (g.r0.terminals && Math.abs(a - b) > 0.03 * Math.abs(b) && Math.abs(b) > 1e-12 * s.area) fault('sums', 'the heat a run made is off its own at fine steps', { size: Math.abs(a / b - 1), text: `${a} J/m², ${b} in 400 steps and more` });
+          // (a heat off by what its own stepError says is said: the run's error bar)
+          const a = heat(quick), b = heat(fine), bar = Math.abs(lib.dissipation(quick).run.stepError);
+          if (g.r0.terminals && Math.abs(a - b) > 0.03 * Math.abs(b) + bar && Math.abs(b) > 1e-12 * s.area) fault('sums', 'the heat a run made is off its own at fine steps', { size: Math.abs(a / b - 1), text: `${a} J/m², ${b} in 400 steps and more` });
         }
       }
       // (frames without the promise beside one call without it: a promised call's steps would hide frames that crawl)

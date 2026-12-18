@@ -363,6 +363,8 @@ A run has two entries of its own:
   of what is lost. Where little is lost beside what moves (a battery charged gently), or the steps
   are loose, it can be a tenth of it or more: draw it beside the rest, and tighten `rtol` to shrink it.
   It counts what is stored: where nothing is (a wire's heat under a changing voltage) it's 0, and the total is right to about 1%.
+  Under `promise: false` it keeps the steps' books alone, not how far the path strayed: a nerve's heat under
+  a current ramp read 46% low beside a `stepError` a thousandth of that. Take a heat from a call with the promise.
 
 ```js
 import { compile, units } from 'driftlet';
