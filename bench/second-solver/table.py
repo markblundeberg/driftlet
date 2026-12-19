@@ -10,7 +10,7 @@ SELECTED = [
     ("Blocking plates, equilibrium", "capacitor", "right charge", "0.2 V, 1 mm"),
     ("Battery electrolyte, near Sand depletion", "electrolyte", "terminal voltage", "9.7 s"),
     ("Battery electrolyte, held current", "electrolyte", "terminal voltage", "154 A/m²"),
-    ("Squid axon, coarse template grid", "axon", "pulse speed", "31 nodes"),
+    ("Squid axon, coarse template grid", "axon", "pulse speed", "36 nodes"),
     ("Trapped hole diode", "sclid", "left current", "10 V"),
     ("Electrochromic film", "film", "site filling", "5 s"),
     ("MOS in inversion", "mos", "series capacitance", "2 V, 1000 Hz"),
