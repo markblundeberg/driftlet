@@ -152,3 +152,15 @@ test('random films with zeros: the same with its keys in another order, and noth
   }
   assert.ok(quiet > 10, `${quiet} judged`);
 });
+
+test('0 of one side of an electrode\'s couple is said aloud: the rest voltage is the trace\'s', async () => {
+  const { half, metal } = await import('../src/kit.js'), { statusLine } = await import('../src/kit.js');
+  const cell = (fe3) => { const c = { 'H+': 500, 'Cl-': 520 + 3 * fe3, 'Fe3+': fe3, 'Fe2+': 10 }; return compile({ T, library: [aqueous(['H+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'layer', material: 'water', length: 20e-6, c0: c }],
+    interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 0.05 }] } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.5 }), right: bath(c, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 10e-9, hmax: 0.5e-6 } }); };
+  const none = ok(cell(0).solve({ I: { left: 0 } })), less = ok(cell(1e-10).solve({ I: { left: 0 } }));
+  assert.ok(Math.abs(none.terminals.left.V - less.terminals.left.V) > 0.1, `a voltage the trace sets: ${none.terminals.left.V}, ${less.terminals.left.V} at 1e-10`);
+  assert.ok(none.warnings.some((w) => w.code === 'definition.trace' && !w.note && w.species.includes('Fe3+')), 'said aloud');
+  assert.match(statusLine(none), /Fe3\+/);
+});

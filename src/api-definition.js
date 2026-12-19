@@ -75,7 +75,7 @@
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { semiconductor, SEMICONDUCTORS } from './data.js';
 import { nearest } from './options.js';
-import { bathExcesses, electrodeDisagrees, listToo } from './definition.js';
+import { bathExcesses, electrodeDisagrees, listToo, stoichiometry } from './definition.js';
 import { ionNamed, referenceAt, T25, T_MAX, T_MIN, waterAt, waterMu0At } from './aqueous-data.js';
 import { fig } from './plain-words.js';
 import { ours } from './uncaught.js';
@@ -816,7 +816,8 @@ function faceOf(face0, path, def, f, left, right, renamed = []) {
 // that a bath's slider doesn't move what a region seals. What a bath seals it leaves out. Electrons and holes are left to be refused (their trace
 // is n_i²/p, not a share), and a mixture that fills its volume. (The definition keeps the 0 as written.)
 const TRACE = 1e-6;
-// (a note, but said aloud where a voltage is likely read by it: the bath's reference, a bath of nothing else, an ion a membrane's or a port's link passes)
+// (a note, but said aloud where a voltage is likely read by it: the bath's reference, a bath of nothing else, an ion a membrane's or a port's link passes,
+// an ion an electrode's reaction takes or makes: in a bath, or at the start where no bath has it)
 const note = (where, what, names, t, aloud) => ({ code: 'definition.trace', ...(!aloud && { note: true }), where, species: names, concentration: t, message: `A trace of ${names.join(' and ')}, ${fig(t, 2)} mol/m³, stands for none in ${what}. A voltage set by how little is there depends on that choice.`, fix: `Give ${where}.${names[0]} the trace you mean.`, detail: `${where}: 0 is taken as ${TRACE} of the most of it anywhere in the device, or, where there is none, of the most of any ion: at 0 a species' level is −∞` });
 function traced(def, notes) {
   const z = new Map((Array.isArray(def.species) ? def.species : []).map((s) => [s?.name, s?.z])), larger = (a, b) => (b > a ? b : a), most = (v) => (typeof v === 'number' ? v : isTable(v) && Array.isArray(v.values) ? v.values.reduce(larger, 0) : 0);
@@ -825,6 +826,9 @@ function traced(def, notes) {
   const sizeOf = (n, start) => (start ? top(starts, (k) => k === n) || top(baths, (k) => k === n) : top([...starts, ...baths], (k) => k === n))
     || (ion(n) ? top(starts, ion) || top(baths, ion) : 0) || top(starts, any) || top(baths, any);
   const linked = [...Object.values(isObj(def.interfaces) ? def.interfaces : {}), ...Object.values(isObj(def.ports) ? def.ports : {})].flatMap((f) => Object.entries(isObj(f?.species) ? f.species : {})).filter(([, l]) => l !== 'blocked' && l?.type !== 'blocked').map(([n]) => n);
+  const reacting = new Set([def.interfaces, def.ports, def.contacts].flatMap((o) => (isObj(o) ? Object.values(o) : [])).flatMap((f) => (Array.isArray(f?.reactions) ? f.reactions : []))
+    .flatMap((rx) => { try { return isObj(rx) ? stoichiometry(rx, 'reaction').map((t) => t.name) : []; } catch { return []; } }));
+  const bathHas = (n) => baths.some((c) => n in c);
   const fill = (c, where, what, sealed = [], reference = null) => {
     if (!isObj(c)) return c;
     const has0 = (v) => v === 0 || (isTable(v) && Array.isArray(v.values) && v.values.includes(0)), back = (n) => Array.isArray(sealed) && sealed.includes(n);
@@ -852,7 +856,7 @@ function traced(def, notes) {
     }
     const bare = !start && !Object.keys(c).some((n) => ion(n) && most(c[n]) > 0);
     const by = new Map(); for (const n of of.keys()) { const t = c[n] === 0 && typeof out[n] === 'number' ? out[n] : of.get(n); by.set(t, [...(by.get(t) ?? []), n]); }
-    for (const [t, names] of by) notes.push(note(where, what, names, t, names.some((n) => ion(n) && (n === reference || bare || (!start && linked.includes(n))))));
+    for (const [t, names] of by) notes.push(note(where, what, names, t, names.some((n) => ion(n) && (n === reference || bare || (!start && linked.includes(n)) || (reacting.has(n) && (!start || !bathHas(n)))))));
     return out;
   };
   let changed = false;
