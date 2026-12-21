@@ -306,3 +306,17 @@ test('a base port holding holes throughout a junction: the current, its signed e
   const bias = { V: { base: 0.4 } }, low = said(ok(dev.solve(bias)));
   near(base(ok(dev.regrid(low.regrid).solve(bias))), base(ok(reference.solve(bias))), 0.01, 'the base at 0.4 V');
 });
+
+test('a slider past the estimate\'s range: the voltage across a thinning salt is never over 2% off unsaid, up to 1 kA/m\u00b2', () => {
+  // (at a bar of 5% it was said at 430 A/m\u00b2, 29 mV off, and not from 450 to past 600, 72 mV off)
+  const c = { 'Na+': 0.4875, 'Zn2+': 0.158, 'Cl-': 0.8035 }, thin = Object.fromEntries(Object.entries(c).map(([n, v]) => [n, v / 10]));
+  const cell = (f) => compile({ T: 300, library: [aqueous(Object.keys(c), { epsr: 0, T: 300, D: { 'Cl-': 9.3e-10 } })], regions: [{ name: 'cell', material: 'water', length: 8.32e-6, c0: c }],
+    contacts: { left: { bath: { c, reference: 'Cl-' }, V: 0 }, right: { bath: { c: thin, reference: 'Cl-' }, V: 0 } }, grid: { hmin: 6.85e-9 / f, hmax: 1.128e-7 / f, ratio: 1 + 0.1333 / f } });
+  const page = cell(1), fine = cell(8);
+  let off = 0;
+  for (const I of [300, 400, 450, 500, 600, 800, 1000]) {
+    const drive = { I: { right: I } }, r = ok(page.solve(drive)), want = ok(fine.solve(drive)).terminals.right.V, far = Math.abs(r.terminals.right.V / want - 1);
+    if (far > 0.02) { off++; assert.ok(said(r), `${I} A/m\u00b2: ${r.terminals.right.V} V against ${want}, and nothing said`); }
+  }
+  assert.ok(off >= 3, `${off} off by over 2%`);
+});

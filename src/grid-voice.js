@@ -20,7 +20,7 @@
 // gridWarning(model, state, estimate, definition) → { code: 'grid.error', … } or null: a flow (a current, a
 // supply, a reaction's total) or a voltage off by more than FLOW_ERROR of its scale, or, where the estimate is
 // worth no number, put over UNSURE off by it, in words alone (over FLOW_ERROR still where a correction between 1 and 3 RT is all that takes the number:
-// a transistor's, a diode's in reverse, its sign and half its size hold there, and a warning that stopped as the error grew past it would mislead). A charge speaks at a blocking contact, which has
+// a transistor's, a diode's in reverse, its sign and half its size hold there; and over SLIPPED where a larger one is: a warning that stopped as the error grew would mislead). A charge speaks at a blocking contact, which has
 // nothing else to read in a steady state, where it is off by that share of the largest any terminal holds too. Elsewhere it doesn't: on a grid that has every current right a region's
 // can be 3% off, and no page reads it. (With layers: the hmin their regions need, in regrid and in words. With more than two terminals, refine elsewhere too.)
 // gridVerdict(…the same) → { warning, flows, charges, reacting }: gridWarning's, and what the estimate has judged well enough to overrule a
@@ -42,7 +42,7 @@ import { DEFAULTS, cutCells, defaultSpacing, finerGrid, gridGiven, unsized } fro
 import { wording } from './names.js';
 import { spots } from './plain-words.js';
 
-export const WORTH = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2, UNSURE = 5e-2, PEAKED = Object.freeze({ unsized: 2e-2, coarse: 1e-1, port: 1.5e-1, pad: 0.25, single: 0.035 });
+export const WORTH = Object.freeze({ about: 1, least: 3 }), FLOW_ERROR = 1e-2, UNSURE = 5e-2, SLIPPED = 2.5e-2, PEAKED = Object.freeze({ unsized: 2e-2, coarse: 1e-1, port: 1.5e-1, pad: 0.25, single: 0.035 });
 // (the error a suggested grid aims at, half the bar, the estimate reading low as a wall's cells lengthen; and the
 // finest one it suggests in one go)
 const AIM = 5e-3, FINEST = 8;
@@ -192,7 +192,7 @@ export function layeredGrid(def, spec, layers) {
 export const gridWarning = (model, state, estimate, definition) => gridVerdict(model, state, estimate, definition).warning;
 export function gridVerdict(model, state, estimate, definition) {
   if (!estimate?.ok) return { warning: null, flows: false, charges: false, reacting: () => Infinity };
-  const all = gridReadings(model, state, estimate), peak = peakOf(estimate, all, model.spec), trust = trustOf(estimate, peak), near = estimate.largest < WORTH.least && trustOf({ ...estimate, largest: 0 }) !== 'none', bar = trust === 'none' && !peak && !near ? UNSURE : FLOW_ERROR;
+  const all = gridReadings(model, state, estimate), peak = peakOf(estimate, all, model.spec), trust = trustOf(estimate, peak), bar = trust !== 'none' || peak ? FLOW_ERROR : trustOf({ ...estimate, largest: 0 }) === 'none' ? UNSURE : estimate.largest < WORTH.least ? FLOW_ERROR : SLIPPED;
   // (a contact that passes nothing has its charge to read, on the scale of the largest a terminal holds: one near its zero of charge
   // is 100% off itself and no matter)
   const held = all.reduce((m, r) => (r.kind === 'charge' ? Math.max(m, Math.abs(r.value)) : m), 0), size = (r) => (r.kind === 'charge' ? Math.abs(r.error) / held : Math.abs(r.relative));

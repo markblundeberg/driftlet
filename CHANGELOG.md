@@ -86,6 +86,8 @@ on a page that already runs.
 - **A picture that isn't at its sliders says so.** In `live()`, a slider moved past what the device can do was refused, and then another slider's answer came back
   at the first one's old value with nothing said. It says now what it leaves out (`live.left-out`), until that change is made again or its slider is put back with a `set()`. And with `worker: true`, calls made in one go
   (a reset button's `set()` and `edit()`) are one step, as they are without a worker: the first could be refused for want of the second.
+- **`grid.error` doesn't fall silent as a slider goes on.** The voltage across a thin, dilute salt was said to be off at 430 A/m² (29 mV) and not from 450 to past 600 (72 mV):
+  once the estimate was too large to give a number, only 5% was worth a word. It's 2.5% now.
 - **0 of one side of an electrode's couple says so aloud.** A platinum wire in Fe²⁺ alone rested at 0.277 V, set by the trace that stands for the missing Fe³⁺ (1e-10 mM
   gives −0.121 V), with only a note: `definition.trace` is a warning now for an ion an electrode's reaction takes or makes.
 - **A heat under `promise: false` isn't given an error bar it doesn't have.** There `stepError` keeps only the steps' books: a nerve's heat under a current ramp read 46% low beside

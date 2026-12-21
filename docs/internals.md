@@ -1245,7 +1245,8 @@ that carry charge: `bow.end`, h²|ρ|/ε, how far a node's charge bends φ acros
 `bow.debye`, h over the node's Debye length. Over the pages' and stress devices' cold solves, where
 both are under 1 nine readings in ten are within a fifth of the error. So: a number under 1, "at
 least" it to 3, words past that, or where `largest` (the largest level or φ̂ correction) passes 1
-RT, but for a carrier's level in a depletion layer (`starved`), which bends no field. In words alone `grid.error` speaks past 1% where `largest` is under 3 RT and nothing else is amiss (a transistor in saturation, a diode in reverse: its sign, and its size to within a half, held in all 17 tried), and else only past 5%: in electrolyte cells with corrections of tens of RT, six of six put 1 to 5% off were right to 1%. **Rejected: `bow.end` alone:** it shrinks with
+RT, but for a carrier's level in a depletion layer (`starved`), which bends no field. In words alone `grid.error` speaks past 1% where `largest` is under 3 RT and nothing else is amiss (a transistor in saturation, a diode in reverse: its sign, and its size to within a half, held in all 17 tried). Where a larger `largest` is all that's amiss it speaks past 2.5%: on random devices driven hard, all 122 states put 2.5 to 5% off were over 1% off, 114 over 2%
+(4 times finer grids; most were liquid junctions), and 34 of 83 put 1 to 2.5% off were right to 1%. With a layer of charge inside a cell, only past 5%. **Rejected: `bow.end` alone:** it shrinks with
 the drive and a layer's relative error doesn't. A depletion region's `bow.inside` does no harm. A
 reading that is the small difference of two parts' errors can have the wrong sign before any of
 these.
