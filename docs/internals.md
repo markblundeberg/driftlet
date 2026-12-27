@@ -1023,30 +1023,9 @@ advance-rest.test.js, energy.test.js, speed.test.js.
 
 ### Steady solve
 
-`newton` is one run and returns a certified state or a reason; `solve` is the policy around it. Both
-are in steady.js, whose head has Newton's tests and the identities each result passes (Kirchhoff,
-each stretch's balance, slow processes, one flux along each stretch, no slow part, below).
-
-**The order solve tries,** each stage only where the last failed:
-1. the supplied state;
-2. cold (start.js), then its retries: from the held terminal's V in place of a floating one's; a
-   floating single-ion contact's V matched to its ion elsewhere; a reaction's levels from the c0
-   seeds; a far compartment by the ion that crosses to it; its face planes balanced (`balancePlanes`:
-   ferri/ferrocyanide's double layer); concentrations mixed linearly between two
-   holds; φ̂ by neutrality where a reaction set a charged level (`neutralStart`). A frozen answer
-   starts once more with its planes balanced too;
-3. a ramp from equal voltages, or from the definition's own drive, taking island rows where it
-   stalls;
-4. all of that on island rows, where it was refused (by an identity, or a stall) after a first
-   probe failed;
-5. homotopies in the light, then in the faces' zero-charge offsets, then a march in V to a held
-   current or a load line;
-6. the last resort (`lastParts`): where a run at these controls passed every row and an identity refused
-   its state, Newton on from that state with each slow part (below) on a row of its own;
-7. `lastly`, only where no start was found, or a held current's ramp stalled with nothing used up:
-   at its source's voltage, a walk from the state given, in densities, from its other end, a walk from where
-   it does solve cold, the march again from any start that solves;
-8. once certified, a refinement where the finish doesn't bound the state (`bounded`).
+`newton` is one run and returns a certified state or a reason; `solve` is what is tried around it. Both
+are in steady.js: its head has Newton's equations and the checks each result passes, the comment on `policyOf` the
+order `solve` goes in, and `solveSteady`'s retries each say what stalls without them. This section says why.
 
 **The cold start.**
 - A terminal whose V is an unknown starts where its levels put it (`floatingVoltages`): the open

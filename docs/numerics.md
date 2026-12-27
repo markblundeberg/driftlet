@@ -513,58 +513,33 @@ nothing, however its last correction came out; nor does one that leaves a slow p
 promise takes, until the refinement has solved for that part. Newton also ends a run that has stopped making
 progress: 56 iterations in a row with a row failing, each step cut to 1/16 or less, over which the
 worst residual didn't halve (of 27,564 Newton runs in test and stress, the longest such stretch in
-one that went on to converge was 28: src/steady.js).
+one that went on to converge was 28).
 
 ### Reaching it
 
-`solve()` tries, in turn (src/steady.js, src/start.js; internals, [steady
-solve](internals.md#steady-solve)):
+`solve()` tries these in turn, each only where the last found nothing (`policyOf` in src/steady.js has the exact
+order; [internals](internals.md#steady-solve) has the reasons):
 
 1. **Newton from the state given**, where there is one.
-2. **The cold start**: a first state from the facts alone, in tiers. Held levels spread along each
-   stretch between its holds; $`\hat\phi`$ by local neutrality in boxes holding charge of both signs,
-   else interpolated between its anchors; levels a reaction fixes at zero affinity; each closed
-   stretch at the flat level its amount fixes (a trap's two states sharing their total at the
-   capture equilibrium); a gate at its steady fraction. A terminal whose voltage is an unknown starts
-   at the voltage the levels it reaches without it imply (an open circuit's). Where Newton fails from
-   there, it retries from the definition's seeds, from concentrations mixed linearly between two
-   holds (Henderson's profile, for a junction's ions between two baths), with each face's plane put
-   where its charge balances its double layer's, and with $`\hat\phi`$ again by
-   neutrality where a reaction set a charged level.
-3. **A ramp in the drives**, from every terminal at the first's voltage, each step's Newton from the
-   line through the last two accepted points, halving a step that fails, and never reaching past
-   where a step ran a species toward zero concentration (past a limiting current it bisects below
-   the runaway and says so).
-4. Where the ramp stalls on weakly coupled balances, the same from its last certified state on
-   island rows, and any refusal after a first factor near singular is tried again on them whole; where the model has **light**, a homotopy from every light at 1e-30 of its rate up to
-   its own (a bulk reaction fed by a fixed participant alone, a photon reservoir's, ramps with them); and where it holds charge at zero drop (a capacitor's potential of zero charge), a
-   homotopy in those constants from zero, its last stage the device's own model with every check
-   applying. Each homotopy's stage that fails where its first factor's probe failed is retried on
-   island rows, and the stages after it start there: a lit bar's undoped channel, its carriers set
-   only by leaks to the doped ends, passes every row's own test on plain rows while it crawls.
-5. Where a terminal held at a current or behind a resistance is still refused, **a march in its
-   voltage**: the device with that terminal held at a voltage instead, from where every held terminal
-   rests, stepped $`2V_T`$ at a time until its current crosses the held one, or the resistance's load
-   line, then Newton at the drive from there (closing in on the crossing first where it must). It
-   reaches a junction whose conductance at rest is under the rows' rounding (a silicon diode at 150 K,
-   $`J_s \sim 10^{-27}`$ A/m²), where the held current's equations can't move its voltage. At a held
-   current of 0 where that rest is an equilibrium (every reaction and flux at zero affinity, nothing
-   driven), the rest is the answer: an equilibrium carries no current. The result says which:
-   `diagnostics.march` (`{ terminal, steps, runs, crossed }`, the voltage where it crossed) or
-   `diagnostics.equilibrium` (`{ terminal, V }`, the rest's voltage).
-6. Where none of that found a start (not where a ramp met a limit), the last retries, each within a
-   share of work of its own, so that a setting with no answer is still told in time. A terminal behind a
-   resistance that no steady current can pass is solved held at its source's voltage, where it
-   rests. From a state, **a walk** to the drive asked, in steps of at most 0.2 V. Then the cold
-   start again with Newton's steps **taken in densities**: a level whose own correction is past one
-   thermal unit moves by the logarithm of what its density would grow by. (A face that puts
-   electrons into a layer holding none asks their level for $`10^{20}\,V_T`$, and the cap on a step
-   then holds everything else still.) Then a cell at a held current solved **from its other end**,
-   and then the walk from the device's open circuit, or a nearby drive that solves. Where the device
-   has several steady states, the walk's is the one its open circuit leads to as the supply is
-   turned up. A held current past the fold a current ramp stalls at (a switch's) is marched in its
-   voltage again, onto the leg a source would jump to. `diagnostics` says which: `atSource`,
-   `densities`, `otherEnd`, or `walk` (`{ from, runs }`).
+2. **The cold start** (src/start.js): a first state from the facts alone. Held levels spread along each stretch between
+   its holds; $`\hat\phi`$ by local neutrality where a box holds charge of both signs, else interpolated; levels a
+   reaction fixes, at zero affinity; a sealed stretch at the flat level its amount fixes; a gate at its steady
+   fraction; a terminal whose voltage is an unknown where the levels it reaches put it. Where Newton fails from there,
+   other starts: from the definition's `c0`, from concentrations mixed linearly between two baths (Henderson's
+   profile), with each double layer balanced first.
+3. **A ramp in the drives** from every terminal at one voltage, halving a step that fails. Past a limiting
+   current it closes in on the limit and says so.
+4. **A march in the voltage** of a terminal held at a current or behind a resistance, until its current crosses the one
+   asked. It reaches a junction that passes next to nothing at rest (a silicon diode at 150 K, $`J_s \sim 10^{-27}`$ A/m²).
+   At a held current of 0 where the rest is an equilibrium, the rest is the answer.
+5. **The same again on island rows** (above), where a factor was near singular.
+6. **The light ramped up** from $`10^{-30}`$ of its rate, then **the faces' zero-charge offsets** from zero: both end on the device's own numbers.
+7. **The last retries**, each within a share of work, so that a setting with no answer is told in time: a walk to the
+   drive asked from the state given, or from the open circuit; Newton's steps **taken in densities**, where a level has
+   an exponential to climb; a cell solved **from its other end**; a terminal no steady current can pass held at its source's voltage.
+   Where the device has several steady states, the walk's is the one its open circuit leads to as the supply is turned up.
+
+`diagnostics` says which found it: `ramp`, `march`, `equilibrium`, `light`, `homotopy`, `walk`, `densities`, `otherEnd`, `atSource`.
 
 Each stage ends in the same Newton and the same identities; none returns a state at another drive or
 of another device. A `budgetMs` stops the policy at an iteration after its first Newton round, with

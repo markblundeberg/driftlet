@@ -1,60 +1,26 @@
-// The cold start: a first state built from the facts alone, good enough for Newton on the slice's
-// devices. coldStart(model, Vhat, drive) → { u, uLo } or throws a StartError naming what's missing.
-// Its tiers, each reading roles only:
-//   1. held levels (their holds' drive values), spread along each stretch a held box feeds by
-//      linear interpolation in x between the held nodes (constant beyond them);
-//   2. φ̂: held φ̂ (pinned) are the drive's already; elsewhere local neutrality of the node's
-//      charge box over the stores whose levels are known (closed ones at their seeds), solved by
-//      bisection, but only in a box holding charge of both signs (on one sign there is no neutral
-//      point: the search would find where the amount underflows, φ̂ ≈ 718); else, where the box
-//      holds mobile charge of both signs, the mean of the device's φ̂
-//      anchors (a screened bulk), and elsewhere linear interpolation between the anchors
-//      (Laplace's line, whose concentrations stay those of its ends): held φ̂ and each terminal
-//      plate's point of zero charge;
-//   2c. with { mixed: true } (steady's retry where Newton from this start stalls), a stretch held at
-//      two or more places at different concentrations, which no reaction touches and whose boxes hold no
-//      fixed charge unless strictly neutral (a junction's ions between two baths, or through a charged
-//      frit), at concentrations mixed linearly in x between its holds' (Henderson's profile), at tier
-//      2's φ̂; then φ̂ again by neutrality in every box it moved, both sides of a Donnan face (in a
-//      charged neutral box, the Donnan equilibrium with the mix: Teorell–Meyer–Sievers' local picture);
-//   3. levels a reaction fixes: a species channel with one participant left unknown takes it at
-//      zero affinity (its compiled affinity, a held participant at its hold's level), or, with
-//      reactionSeeds (steady's retry), a neutral store the definition seeds (c0) at its seed's level;
-//   3a. with { neutral: true } (steady's retry where Newton from this start fails), φ̂ again in each
-//      box where tier 3 set a charged level (tier 2 counted it unknown): local neutrality over the
-//      box's bulk stores (a diffuse layer's excess left out), and each face plane beside it started
-//      at the box's φ̂, its diffuse layer uncharged (recharged: how many boxes, on every start);
-//   3a′. with { across: true } (the retry where Newton from this start stalls), a box still blind (tier 2 placed it knowing no level there) that a sealed ion reaches from placed ones: the φ̂ that gives the ion,
-//      at its seeds, one level through both (a galvanic cell's far side, past its separator), its planes with it;
-//   3b. a lattice's sites (a port's surface): its species' levels from their seeds together, where
-//      no level knows them yet;
-//   4. closed stretches: first a site's two states (two closed one-store stretches that every
-//      species channel touching either joins only to the other, a trap's empty and filled
-//      states), their seeds' total shared where those channels' net rate vanishes at the levels
-//      above (sites()); then each other one flat level that puts the seeds' total in the stretch
-//      (the level its amount fixes; a floating conductor's face charges seed 0, an uncharged
-//      electrode), or, missing a seed, a refusal naming the store;
-//   5. states (a gate's fraction): its modulating channel's zero at the levels above, within its
-//      bounds (a gate at α/(α + β) of the starting membrane voltage);
-//   6. a Maxwell–Stefan mixture's closures (layout's closures): at each closed box, its free species'
-//      amount (the unheld one taking the most room, features.js) the one its closure's row leaves at
-//      the other stores' amounts above, its level by its law's inverse (a sealed stretch's flat
-//      levels from seeds that keep the closure keep it already, to rounding);
-//   7. with { planes: true } (steady's retry where a cold solve's answer is frozen), last, each face
-//      plane where its own Gauss row balances at the potentials beside it, the double layer at its
-//      local equilibrium (balancePlanes).
-// With { seeds: true } (a start advance projects onto its seeds), tier 2's neutrality counts each
-// seeded charged store whose level tier 1 knows at its seed, where its box keeps another store whose
-// amount follows φ̂ and no diffuse layer's excess (the start neutral around the seeds the projection keeps), and after tier 2 each
-// seeded neutral store's level is the one its seed fixes, by its law's inverse, in place of tier 1's.
-// With { across } as well, a box it placed blind takes the φ̂ of the start without seeds.
-// With { voltages } (steady's retry: a terminal's V where it is an unknown, thermal units, by terminal;
-// undefined where not given) a current- or resistance-driven terminal starts at the V given, so the
-// levels tier 3 chains from its electrode start from it. A current-driven terminal with no V given
-// takes the one floatingVoltages (below) finds, where it finds one, unless { floating: false }; so
-// does one behind a resistance, where another terminal holds a voltage (its open circuit's).
-// Flux and displacement slots start at zero; a held level is no slot (its value is the drive's). The policy (the tiers' order, interpolation, the
-// screened-bulk guess) is the start's own; every number it reads is a record's.
+// The cold start: a first state built from the facts alone, near enough for Newton.
+//
+// CONTRACT
+//
+// coldStart(model, Vhat, options) → { u, uLo, … } or throws a StartError naming what is missing. Its steps, in the
+// order the code takes them, each from what is known so far:
+//   0   a liquid's closure pressure, where a reservoir holds its levels
+//   1   held levels, linear in x between the boxes that hold them
+//   2   φ̂: by neutrality where a box's known levels have both signs, else from the held φ̂ and plates (their mean, or a line)
+//   2b  a face's planes, beside the φ̂ just placed
+//   2c  { mixed }: concentrations, not levels, linear between two holds (Henderson's profile)
+//   2d  { seeds }: levels a seed fixes, for a start advance projects onto its c0
+//   3   levels a reaction fixes, at zero affinity; { reactionSeeds }: from c0 instead
+//   3a  φ̂ again by neutrality, where 3 set a charged level in a box that 2 placed knowing none; { neutral }: in any box
+//   3a′ { across }: φ̂ of a box still unplaced, from a sealed ion that reaches it
+//   3b  the sites of a lattice, together
+//   4   sealed stretches: a trap's two states, then one flat level holding the seeds' total
+//   5   gates, at their steady fraction
+//   6   a Maxwell–Stefan mixture's free species, by its closure
+//   7   a liquid's closure pressure everywhere
+// then, { planes }, each face plane where its own Gauss row balances (balancePlanes).
+// The options are steady.js's retries. A terminal whose V is an unknown starts at { voltages }'s, or where the levels
+// it reaches put it (floatingVoltages; { floating: false }: at a held terminal's V, or its source's).
 import { affine, evaluate, workspace } from './assemble.js';
 import { powi } from './pow.js';
 import { forcedCurrent } from './facts.js';
@@ -478,7 +444,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       // its electrons flat beneath it, and relaxes at the dielectric time ε/σ through a φ bump of volts,
       // taking several times the steps)
       // (not in a diffuse layer's edge box, whose excess would be the one to follow φ̂: there the guess stays
-      // tier 1's, as 2b's charged levels do)
+      // tier 1's, as 2d's charged levels do)
       const atSeed = seeds && !box.some((st) => st.isotherm) ? new Set(levelled.filter((st) => st.row < n && st.charge !== 0 && st.seed >= 0)) : null;
       if (atSeed && !levelled.some((st) => !atSeed.has(st))) atSeed.clear();
       const f = (phi) => {
@@ -599,7 +565,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
   }
   if (moved.size) for (let g = 0; g < n; g++) if (L.kind[g] === 'phi' && moved.has(neutralBox.get(g) ?? g)) phiAt(g);
 
-  // 2b. (seeds: a start that will be projected onto its seeds, advance's from a null state) each seeded
+  // 2d. (seeds: a start that will be projected onto its seeds, advance's from a null state) each seeded
   // neutral store's level where its amount is its seed, by its law's inverse: from tier 1's held level the
   // projection's Newton would climb an exponential's side about 1 RT an iteration, and a sphere starting at
   // 1e-12 against a held 1 needs more than its iterations. (A charged species' levels stay tier 1's: with a
@@ -643,7 +609,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
     return true;
   };
   // (seeds: a charged store the projection keeps at its seed, its compartment unheld and its box holding no
-  // diffuse layer's excess, starts at its seed's level where a reaction would set it, as tier 2b's neutral
+  // diffuse layer's excess, starts at its seed's level where a reaction would set it, as tier 2d's neutral
   // ones do; tier 2's neutrality already counted it at its seed. At zero affinity instead, a trace of Fe²⁺ at
   // 1e-6 mol/m³ beside an iron port would start some 20 RT above its seed, and the projection's Newton walk
   // the exponential down at 1 RT an iteration, past its cap)

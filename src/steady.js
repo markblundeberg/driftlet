@@ -1,133 +1,37 @@
-// The steady solve: damped Newton on the bound operator. A face's tie is whatever compile made it
-// (ties.js): a shared tie is no unknown and no row of its own, a kept one a multiplier; Newton
-// sees an ordinary layout either way. newton(model, start, controls, options)
-// → { ok: true, state, diagnostics } | { ok: false, reason, diagnostics }; it never returns an
-// unconverged state as a solution. Its start is a state (this model's): it has no cold start, and
-// a null start, or another model's state, is a reason, not a throw.
+// The steady solve: damped Newton on the bound operator, and what is tried where it fails.
 //
-// The equations: every physical row F(x) = 0, except that each conserved combination w (the
-// drive's facts) replaces one balance row of its support, through the operator's law mechanism,
-// by its amount wᵀS(x) = target, the target read once from the starting state. Every replaced
-// row is still checked at the end against its combination's scale (the discarded equation must
-// telescope). A terminal whose voltage is an unknown (a held current, a source behind R), one of
-// two at the device's ends, has its row read at a cut (terminalCuts: its row plus z times every
-// balance row on its side, the charge carried across the cut of least conductance, its voltage a
-// border unknown; diagnostics.cuts says where), not at its contact box, where a reverse junction's
-// current is the majority carriers' drift and diffusion cancelling 1e16-fold. Steps: solve K δ = −F (refined against the operator's true residual, each row to
-// its own floor, no forward stop; a factor the operator refuses, or a solve that does not come back
-// ok, is retried once on the island rows where the state has islands (the same iteration again,
-// and the island rows kept to the end of the run: diagnostics.islandRows says from which), and
-// otherwise ends Newton with the operator's reason, never a step; the first factor of each run is probed
-// in report mode, and diagnostics.matrix says whether a generic forcing would refine: an island,
-// a level held only by leaks, fails that and is solved all the same, its state then judged by the
-// identities below), scale δ so no potential moves more than maxStep thermal units, then halve
-// until Deuflhard's natural monotonicity test passes: the simplified correction K⁻¹F(x + λδ),
-// with the same factorization, shrinks to θ ≤ 1 − λ/4 of δ in the largest potential's change
-// (a λ too small for 1 − λ/4 to differ from 1 passes nothing: it would accept a step that moves
-// nothing). It is affine-invariant, so no row scaling decides a step (a residual merit Σ(F_r/J_r)²
-// would let a slow reaction under fast diffusion look converged while its inventory moved a third a step).
-// Converged: every row within rtol of the sum of its contributions' magnitudes, or within atolRT
-// thermal units of its sensitivity (no row's floor is zero: floors()), each law within lawTol of
-// its amount, and the Newton correction at that point below stepTol thermal units in every
-// potential. That correction is then taken where every row still passes after it (the polish: one
-// evaluation, no solve). Then three global identities each row's test can't see, a slow mode's:
-// Kirchhoff over the held boxes' supplies (read back from their own balances, so the currents
-// disagree by exactly the rows' summed residuals), each stretch's balance (then each process's own
-// combinations, then every set of processes slower than some conductance on the combinations the
-// faster ones conserve: slowGroups), and one flux along each stretch between its sources, each
-// against what the last correction would still move it by and its rates' level reach (Kirchhoff:
-// and what the state's own rounding leaves unknown in each supply's rate). All
-// three are judged and reported (diagnostics.identities). Where they pass, one more over every
-// combination of the species balances at once (slow-cut.js): a part of the device only slow channels
-// reach, inside a stretch or across several, is a set of boxes whose summed balance doesn't close.
-// Newton then goes on with that sum as a row (an island's: diagnostics.slowParts, how many), every
-// check again after it, and refuses where that fails. Where neither such a set nor a proof of none is
-// found, the state is unbounded, saying so; and so it is where a part's balance closes for the checks
-// but not for the promise, which the last correction can't see (diagnostics.slowOff, RT): the refinement
-// then solves for that part. If Kirchhoff fails, try the polish once
-// more on the same factor and right-hand side with no linear row allowances and a two-word direction.
-// Keep that step only if it's below stepTol and passes the original identity tests and every row.
-// Otherwise the first identity that failed is the reason
-// (options.identities: false returns the state anyway, diagnostics.unchecked naming it: for a test
-// that a check is reached, never for a solution). maxStalls steps in a row at the smallest damping
-// end the solve with a reason, as does a run that has stopped making progress (the stagnation exit,
-// at STAGNATION_RUN, below: diagnostics.stagnated). A terminal driven by a current, or through a series resistance,
-// has its voltage as an unknown, its row the terminal's current (layout.js): Newton solves it with
-// the rest, and a held current that changes a conserved amount (a plate charging) is refused:
-// there is no steady state.
+// CONTRACT
 //
-// What an ok result promises of its distance from the steady state (finishUnbounded): its state
-// carries errorBound = BOUND·stepTol (2·stepTol) thermal units, every potential within it of the
-// root, when the last correction was solved on rows that see every island's level (island rows, or
-// a state with no island: plain rows' floors admit an island's whole error, and its correction is
-// short in that level by as much) and either the last full step contracted by SUPERLINEAR (1e-2)
-// or less (Newton's quadratic finish: |x − x*| ≤ |δ|/(1 − q), 1.01 stepTol before the polish and
-// q of that after it), or the correction is RESOLVED (1e-3 of stepTol, whatever the ratio), or it
-// is a single correction with no full step before it on a factor that passed its probe (the
-// first-order estimate |x − x*| ≈ |δ|). Otherwise diagnostics.unbounded says why, and the state
-// carries no errorBound (diagnostics.within: the error it measures all the same, RT; null where it
-// measures none). A correction at its rows' rounding floor bounds nothing either (FLOOR_RUN
-// full steps with every row passing whose corrections stop shrinking, undo each other and sit within
-// what a few ulps of every row's terms ask for, on plain rows with no island: diagnostics.floor
-// { from, correction, rounding }): a run that met it is unbounded however its last correction came
-// out, and on the last iteration Newton has it takes the state as it stands, every check applying,
-// rather than refuse it (resolved to the floor: two tethered couples at a bare fraction of 2e-15,
-// test/rounding-floor.test.js). (diagnostics.finish: the last full step's ratio, null where none, and
-// the rows it was solved on.) It is an a posteriori estimate of a contracting iteration, not a
-// proof: it reads the ratio it saw as the iteration's. What it can't see: a level a factor that
-// failed its probe misses where no island is found, under a quadratic finish (the identities below
-// are the only check there). newton() judges its finish and doesn't refine: an unbounded result
-// says so and is still a certified steady state (branch's landings take bounded(), its corrected
-// points the corrector's own bound: branch.js).
+// newton(model, start, controls, options) → { ok: true, state, diagnostics } or { ok: false, reason, diagnostics }:
+//   one run, from a state of this model's. It has no cold start, and never returns an unconverged state as a solution.
+// solve(model, state, controls, options) → the same, with warnings: from the state, or cold where it is null, then
+//   whatever else finds one (policyOf, below, has the order). The state it returns owns its buffers, keeps the given
+//   state's time and starts a new transient history. options.identities: false (a test's) skips the retries, the
+//   refinement and the checks' veto; diagnostics.unchecked names the one that failed.
+// bounded(model, result, controls, options) → the result refined until its finish bounds it, or as it was.
 //
-// solve(model, state, controls, options) adds the policy: from the state where one is given,
-// then cold (keeping the state's held amounts; where Newton from the cold start fails, the start's
-// retries: seeds, Henderson's mix, and φ̂ by neutrality where a reaction set a charged level, then
-// the V Newton found at a floating electrode: neutralStart), and where that fails at a drive away from
-// equilibrium, a ramp from every terminal at the first's voltage, halving its steps where one
-// fails, each step's Newton from the line through the last two accepted points (and from the last
-// where that fails), and no step reaching for a target where one ran a species toward zero
-// concentration (diagnostics.runaway: the ramp bisects below it, and tries it once more from the
-// bisection's floor). When Newton stalls before reaching the global identities on weakly coupled balances,
-// retry from the ramp's last certified state using the shared island row transformation and a
-// residual summed over the external channels.
-// If the ordinary policy refuses a physical identity after a failed probe,
-// retry that policy with island rows wherever a run's first probe fails.
-// Return the original refusal unless the retry passes every check.
-// Where all of that finds no state at rest (a ramp that solved its rest state and then stalled
-// says diagnostics.rampStalled, its fraction, and takes none: a held current past a fold) and
-// the model holds charge at zero drop (a capacitive face's or a plate's zeroCharge: the constant
-// of a linear store's input), a homotopy in those constants
-// (chargeHomotopy): each scaled by λ, the policy above at λ = 0, then Newton warm from each stage
-// to λ = 1, its step doubling on a pass and halving on a refusal down to 1e-3. The last stage is
-// the device's own model, its constants restored exactly and every check applying
-// (diagnostics.homotopy: its stages); refused, the reason adds where it stalled. Before it, where
-// the model has light, a homotopy in the light (lightHomotopy): every light's rate (and every bulk
-// reaction's that a fixed participant alone feeds, a photon reservoir's) scaled from 1e-30 up to its own, solveSteady (the charge homotopy its fallback) at the dimmest, then Newton warm from
-// each stage (diagnostics.light: its stages and the last scale reached).
-// Refused after all that, where a run at these controls passed every row and an identity then refused its state, the
-// last resort (lastParts): Newton on from that state, each part of the device that doesn't balance on a row of its own
-// (diagnostics.mended).
-// Last, where no start was found at all, or a held current's ramp stalled with nothing used up, lastly()'s retries,
-// each within its share of work (TRY): a walk in the drive from the state given; the cold start with Newton's steps in densities, from the other end, a walk
-// from where it does solve cold, and the march from any start that solves (diagnostics.densities, otherEnd, walk, march).
-// A device behind a resistance no steady current passes has one retry instead: held at its source's voltage (atItsSource; diagnostics.atSource).
-// (A held current on electrons and holes that all of it refused: the march in the voltage once more, in long strides, for whether the device passes it at all;
-// where a light's own current is the limit, already at the ramp's first failed step. saturated)
-// (Before any of it: where an amount is fed for ever, by a held current with no way out or by a light whose product nothing
-// takes back, noSteadyState says so at once.)
-// After this policy certifies the requested drive, a result whose finish doesn't bound its state
-// is refined (bounded()): Newton again from the certified state, on island rows wherever it has
-// islands, to a correction RESOLVED·stepTol, the damped step and every check applying again. Its
-// state is returned if it certifies (diagnostics.refinement: why it ran, the first run's finish and
-// correction, the refinement's own work; diagnostics.identities and worst are the refined
-// state's); otherwise the first state, its unbounded reason saying the refinement refused too.
-// (From a certified state island-row Newton usually finishes in a step or none; a slow tail inside
-// islands, a film behind a barrier, takes more.)
-// options.identities: false skips the retries, the homotopy and the refinement: its state is unchecked, and
-// unbounded where its finish is. A state from another model is refused. The returned state owns
-// its buffers, retains the supplied state's time, and carries errorBound where it's promised.
-// A steady solve starts a fresh transient history.
+// The equations: every physical row F(x) = 0, but each conserved combination w (facts.js) takes the place of one balance
+// row of its support by its amount, wᵀS(x) = target, the target read from the starting state. The replaced row is still
+// checked at the end: it must telescope. A terminal whose V is an unknown has its row read at the cut of least
+// conductance on its side (terminalCuts), not at its contact, where a reverse junction's current is two terms 1e16 times
+// larger cancelling.
+//
+// A step solves K δ = −F, scaled so that no potential moves more than maxStep, then halved until Deuflhard's natural
+// monotonicity test passes: the simplified correction shrinks to θ ≤ 1 − λ/4 of δ. That test is affine-invariant;
+// a residual merit would let a slow reaction under fast diffusion look converged while its inventory moved.
+//
+// Converged: every row within rtol of its terms' magnitudes or atolRT of its sensitivity, each law within lawTol, and the
+// next correction under stepTol, which is then taken (the polish). Then, since no row's test sees a slow mode:
+// - Kirchhoff over the held boxes' supplies (kirchhoff);
+// - each stretch's balance, and every set of processes slower than some conductance (stretchBalance, slowGroups);
+// - one flux along each stretch between its sources (cuts);
+// - no part of the device that only slow channels reach left out of balance (slow-cut.js), which goes on as a row of its
+//   own and is checked again.
+// The first that fails is the reason (diagnostics.identities has all).
+//
+// An ok state carries errorBound = BOUND·stepTol, RT: every potential within it of the steady state, where the finish shows
+// it (finishUnbounded). Otherwise diagnostics.unbounded says why. It is an estimate read off a contracting iteration, not a
+// proof, and says nothing of the grid.
 import { leastOfMost, ranDown, emptied, rampDepletion } from './depletion.js';
 import { told, namedError, speciesLabel, named, nodeWords, wording } from './names.js';
 import { optionsProblem } from './options.js';
@@ -1624,6 +1528,16 @@ function policy(model, state, controls, options) {
     return finished(model, march.ok ? march : saturated(model, { ok: false, reason: 'the ramp towards it, and what is tried after it, had found no state in their share of work', diagnostics: {} }, march.seen), state, controls, options);
   }
 }
+// What solve tries, in order, each only where the last found nothing (why these, and what was rejected: docs/internals.md, "Steady solve"):
+// - nothing, where an amount is fed for ever (noSteadyState);
+// - Newton from the state; the cold start and its retries; a ramp in the drives, on island rows from where it stalls (solveSteady);
+// - where the ramp stalled early in a held current or behind a resistance, a march in that terminal's voltage (voltageMarch);
+// - all of solveSteady again on island rows, where a first factor had failed its probe (islandRetry);
+// - where no state at rest was found: the light ramped up from almost nothing, then the faces' zero-charge offsets; then the march, if it hasn't run;
+// - on from a state whose rows passed and whose balances didn't (lastParts);
+// - a terminal no steady current passes, held at its source's voltage (atItsSource); any other start's failure, the last retries (lastly);
+// - for a held current on electrons and holes, how much the device passes at all (marchFar, saturated).
+// Then, whatever found it, the refinement and the warnings (finished).
 function policyOf(model, state, controls, options, far = null) {
   // (where a terminal's V is the unknown and the drive's ramp stalled, so that no homotopy below applies, the march goes before the island rows' retry: that is the whole
   // policy again, its ramp with it)
