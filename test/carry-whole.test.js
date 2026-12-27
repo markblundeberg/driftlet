@@ -1,4 +1,4 @@
-// What conservation can't see in a carry (src/carry.js rules 2 and 3): a state can hold every ion and still be wrong.
+// What conservation can't see in a carry (src/carry.js): a state can hold every ion and still be wrong.
 // A mirrored device's carry is the mirrored carry, and two identical ends stay identical; the order things
 // are listed in changes nothing; an edit that changes nothing a state reads changes nothing, to the bit; a uniform shift of
 // μ° shifts the voltages by it and moves no ion; an edit of size ε moves the state by O(ε); and four carries, the last

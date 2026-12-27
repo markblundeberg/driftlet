@@ -1,4 +1,4 @@
-// What a carry can't do in no time: move what is stored from one place to another (src/carry.js rule 2). Levels, φ and a driven
+// What a carry can't do in no time: move what is stored from one place to another (src/carry.js). Levels, φ and a driven
 // terminal's voltage can jump; the amount in each place can't. One state carried two ways, which have to agree: at its held
 // voltage and at its held current, as two spellings of one device, with an ion that barely moves and one that can't.
 import { test } from 'node:test';

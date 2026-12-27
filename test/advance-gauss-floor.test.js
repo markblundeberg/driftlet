@@ -263,13 +263,13 @@ test('a chain of calls keeps the stable form: 100 calls to 10 ns at rtol 1e-8, t
 });
 
 test('a carried state keeps the stable form: twins of a state past its jump, carried by an edit or a regrid, stay together and within the promise', () => {
-  // (carry() drops a state's BDF2 history, rule 4, and with it took the form its steps were in: the next
+  // (carry() drops a state's BDF2 history and with it took the form its steps were in: the next
   // steps began on the ordinary rows and took them to their rounding, the 4e-7–4e-6 RT the form exists for.
   // A state 10 ps after the jump, five twins 1e-16 RT apart in the low words, carried and advanced to 20 ps
   // at rtol 1e-8: by an edit of OH⁻'s D, 1.5e-5 RT apart and 2.9e-5 RT from the rtol 1e-10 run; by a regrid,
   // 7.5e-6 and 1.05e-5; 95–260× the promise of (rtol + atol) RT = 1.1e-7 RT, ok and silent. The carried
   // starts themselves were within 2e-15 RT of each other: carry's projection, absolute, didn't part them.
-  // Kept (carry.js, rule 4): 0 and 8.6e-15 apart, 8e-12 RT from it. 2.0/advance-silences)
+  // Kept (carry.js): 0 and 8.6e-15 apart, 8e-12 RT from it. 2.0/advance-silences)
   const { dV, dev, rest } = cell8();
   const VT = (GAS_CONSTANT * 300) / FARADAY, apart = (a, b) => Math.max(...a.phi.map((p, i) => Math.abs(p - b.phi[i]) / VT));
   const mid = dev.advance({ from: rest, V: { right: dV }, to: 1e-11, rtol: 1e-10 });

@@ -105,7 +105,7 @@ function jumpIslands(L, parts, levels) {
   return conductorIslands(L, lists, id, conductorOf);
 }
 
-// The floating conductors a carry's projection keeps the charge of (carry.js, rule 3): each island as
+// The floating conductors a carry's projection keeps the charge of (carry.js): each island as
 // { rows, stores }, its compartments' solved rows and their stores (the faces' charges, each a
 // straddling store of the metal's carrier), as projectStart finds them at a jump with these levels.
 export function floatingConductors(model, levels = null) {

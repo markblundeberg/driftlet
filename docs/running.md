@@ -330,41 +330,27 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   `from` and `to`, a profile, a `geometry`'s table. Give those in the same edit; one left at a place its region has moved from is named on every
   result (`definition.left-behind`) until an edit gives it, with its old numbers where it is meant to stay. A new `c0` (`'regions/film/c0'`) is read where a run starts cold; a carried state keeps the concentrations it had and says so
   (`carry.c0`), and is refused where nothing feeds the species, whose old amount every solve from it would keep: solve without `from`.
-- **`newDev.carry(state)`**: the state (or a result's) of a device of `newDev`'s lineage, mapped
-  onto it: the `compile()` it came from and every regrid and edit of that, at any depth and either
-  way (the device it was made from, one made from it, a sibling: a sweep of edits of one device
-  carries each state onto the next, and a fine grid's state carries back to the coarse one). A
-  device of another `compile()` is refused, though its names match. A state a device returned keeps
-  that device's model, so it carries as long as you hold it; no device holds the ones it came from,
-  so a chain `dev = dev.edit(…)` keeps one model. A spread copy (`{ ...r.state, uLo }`) shares the
-  state's arrays and carries as it does; a clone or a posted copy keeps no device, and carries only
-  onto its own. It returns a result whose `state` has status `'carried'`: a start, to solve or
-  advance from, not yet a solution (its readouts show the mapped state, and for a transient's its warnings say what the model
-  can't describe there, since a page paints it before the next frame). What's carried is
-  physical, each value by what it means: a region by its name, a species by its name, a face by
-  the regions on its two sides, a gate or a surface species by its name, a terminal by its name;
-  every amount stays where it is, box by box, whatever the edit and however the device is driven: no ion has had time to
-  move, so φ, the levels and a driven terminal's voltage are what jump. A longer region holds more of the same material,
-  its sealed ions, traps and fixed charge at the concentrations they had (a cell's sealed totals are then those a cold start of the
-  longer cell would have, however often a slider goes out and back). A partition coefficient (a `mu0`, a `cRef`) edited in one region moves nothing through its face until
-  you advance. Onto a grid of other cells the state is interpolated, each region's totals kept. (A species
-  that doesn't move, a trap or a fixed ion, is averaged over the new cells, so a length slider that changes their
-  number back and forth flattens a sharp peak a little each time: carry each move from the state you started with, not from
-  the last.) At a held current or behind a resistance, the ions, those at the contact and the charge it stores are kept as
-  one total; one the new device can't hold refuses the carry, with both numbers. (A conserved total that
-  moved in any other way is named in a warning, `carry.amount`: `live()` then solves a steady state afresh.) Across a change of `T` the composition is kept at every node
-  and the potentials in volts (a held terminal's V, φ within a region but for a strictly neutral one, where the currents set it), a Donnan face's jump
-  scaling with T as Donnan's does at a fixed composition; a Maxwell–Stefan mixture is refused
-  there, as planned. What has no match starts cold, said in the warning
-  `carry.restart` (`r.restarted`); a held voltage's stored charge that the carry moved is said in
-  `carry.charge`. An edit takes no time, so it brings no ion in: a bath edited to another composition holds it at once, and the film beside it holds what it
-  held until `advance` shows the rest diffusing in; a membrane whose capacitance is edited at open circuit keeps its charge. (Beside a contact held at a voltage, the ions it feeds
-  do screen at once, within their layers: a gate's half removed over a salt solution is answered by the bath's ions at the carry, where the cell would take a microsecond. To see that
-  transient, make the change as a drive and advance from the state before it: the gate as two ports, the half to remove stepped to its zero-charge voltage.)
-  Electrons and holes that a contact feeds are there at once: what would bring them, the dielectric time, is shorter than any frame a page shows. `carry.charge` names what each species was supplied. The state keeps its drive and its clock: each terminal its kind and value (held at
-  a voltage, at a current, or at a source behind R), so a solve from it that names nothing solves
-  the new device at the state's own drive, as `solve({ from })` does on its own device.
-  ([Internals](internals.md#carry-regrid-and-edit) has the rules.)
+- **`newDev.carry(state)`**: a state, or a result, put on `newDev`: a start to solve or advance from, not yet a
+  solution. The two devices must come from one `compile()`, by any chain of edits and regrids, in either
+  direction; another `compile()`'s is refused, though its names match (unless the two are the same device). Keep the state (or a spread copy of it): a
+  clone or a posted copy knows no device but its own. A chain `dev = dev.edit(…)` holds one device, not all of them.
+
+An edit takes no time, and that decides what a carry keeps:
+
+| | After the edit |
+|---|---|
+| **Ions, traps, what a surface holds** | the amounts each place had. φ, the levels and a driven terminal's voltage are what jump. So a membrane whose capacitance is edited at open circuit keeps its charge, an edited `mu0` or `cRef` moves nothing through a face, and a bath of another composition diffuses in only once you advance |
+| **Ions beside a contact held at a voltage** | screen at once, within their layers, where the contact feeds them. To see that transient, make the change as a drive: a gate as two ports, the half to remove stepped to its zero-charge voltage |
+| **Electrons and holes a contact feeds** | are there at once: the dielectric time that would bring them is shorter than a frame. Doping doubled, the carriers double |
+| **A longer region** | holds more of the same material, at the concentrations it had: sealed ions, traps and fixed charge |
+| **Another grid** | each region's totals. What can't move is averaged over the new cells, so a slider that goes back and forth flattens a sharp trap peak: carry each move from the state you started with |
+| **Another `T`** | the composition, and the potentials in volts. A Maxwell–Stefan mixture is refused |
+| **The drive and the clock** | each terminal its kind and value, so a solve from it that names nothing solves the new device at the state's own drive |
+
+What a carry can't keep, it refuses, with both numbers, or says in a warning: `carry.charge` (a held
+terminal's charge moved, and what each species was supplied), `carry.amount` (a conserved total moved; `live()` then solves afresh), `carry.c0` (a new `c0` a carried state doesn't
+read), `carry.restart` (the time steps start afresh). A name with no counterpart, a species or a region added,
+is refused: solve that device cold. ([Internals](internals.md#carry-regrid-and-edit) says why.)
 
 A change of temperature is `dev.edit({ T: 350 })`: the library's data move with it, and nothing you typed does (a `D`, a `k0`, an
 `ocv`), without a warning: write their new values in the same edit. A material holding a μ° of your own, a

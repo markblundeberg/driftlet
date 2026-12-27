@@ -1,4 +1,4 @@
-// What a carry keeps, read by the public numbers alone (src/carry.js rules 2, 2b and 3): each conserved law's total, the
+// What a carry keeps, read by the public numbers alone (src/carry.js): each conserved law's total, the
 // ions in the profiles, in a contact's box and on a plate together, before and after a regrid or an edit, at a
 // voltage, at open circuit, while a current charges the cell and behind a resistance. Where a terminal is driven it is that
 // whole that stands still, not the free ions nor the charge alone: a contact's box holds what its voltage and the new

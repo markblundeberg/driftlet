@@ -1,167 +1,37 @@
-// A state onto another device: set() as three verbs.
+// A state onto another device: regrid, edit and carry, and the drive variants every verb runs on.
 //
 // CONTRACT
 //
-// regrid(model, grid) → a new model, the same definition on a new grid. grid holds the device's grid
-// options (hmin, hmax, ratio, minCells, hLeft, hRight), which replace the definition's grid whole, and
-// regions: { name: options }, each replacing that region's own grid whole. Device options given, every
-// region's own grid is dropped but those named in regions (regrid({ hmin }) on regions that each had
-// their own grid would otherwise change nothing, unsaid); regions alone, the others keep theirs.
-// Anything else is refused by name.
+// regrid(model, grid) → a model of the same definition on a new grid. Device options replace the grid whole,
+//   every region's own with it; regions: { name: options } replaces those regions' alone.
+// edit(model, patch) → a model with new hardware. patch is { 'a/b/c': value }, paths by name; each value
+//   replaces what is there whole, undefined removes it. The grid, a terminal's drive and a region's c0 are
+//   refused (other verbs' jobs; the API's edit takes a c0, and its carry names the regions: keepsItsOwn).
+// carry(model, state, { from }?) → { ok, state, warnings, carried } or { ok: false, reason, warnings }: a state
+//   of another device (from, or one model was made from) mapped onto model; a state of model's own comes back
+//   as it is. Each terminal keeps the kind of drive the state had (keptDrive).
+// variant(model, kinds) → model with terminals driven otherwise, { name: 'V' | 'I' | ['R', Ω·m²] }, compiled
+//   once per kind set and held by its family. stateModel(model, state) → the variant the state belongs to.
+// atCall(model, state, controls) → { model, state, controls } or { reason }: where every verb starts. A terminal
+//   the call doesn't name keeps the state's drive; one it names another kind for is switched, exactly.
 //
-// edit(model, patch) → a new model with a hardware change. patch is { 'a/b/c': value }, paths by name
-// and separated by '/': an array of regions or ports is entered by an element's name, a face by
-// its key 'A|B' (interfaces given as an array or keyed), a contact by its side, a material, species
-// list or other object by its key (species by name). Each value replaces what is at its path whole;
-// undefined removes it. Refused by name: a path through nothing ("no region 'x'"), the grid (a
-// regrid's job: regrid(model, grid)), a terminal's drive (V, I or R of a contact or port: a control of
-// the call), and a region's c0 (a carried state keeps its own composition; a new c0 is a cold start's:
-// compile the edited definition and solve it from null; the API's edit takes one, and its carry names the regions: keepsItsOwn).
-//
-// carry(model, state, { from }?) → { ok, state, warnings, carried } or { ok: false, reason, warnings }:
-// the state of another device (from, or found among the devices model was made from by regrid, edit
-// or a drive variant) mapped onto model. A state of model itself comes back as it is. Onto another
-// device each terminal keeps the kind of drive the state's device held it at (V, I, or V behind R with
-// its R), as a call that names nothing keeps it (atCall): the state lands on the variant of model's
-// family that drives it so, unless model is itself a variant that switched that terminal (keptDrive).
-// The rules:
-//   1. Every unknown of model is matched by what it means, never by its index: a node's (φ̂, a
-//      species' level, a port's gate, surface level or coverage) by its region's name, its fraction
-//      along that region and its species, port, gate or surface species by name, linear between the
-//      old nodes (in the high and low words summed), copied exactly (both words) where it sits at an
-//      old node to 1e-12 of the region; a face's own (a plane's φ, an inner plane's, an adsorbate's
-//      level, a surface species' level, a gate, a kept tie's multiplier) by the face's key and its
-//      own names; a terminal's voltage and a port's outside level by the terminal's and species'
-//      names. A terminal voltage the old device held as a drive is that drive's value. Anything else
-//      with no counterpart is refused, naming what carry would have had to invent; so are a species,
-//      a region or a port added or removed, and regions reordered.
-//   1a. Across a change of T the unknowns' thermal units change (η = μ̄/RT, φ̂ = φ/V_T), so the old state's potentials are first put in the new
-//      T's in volts and its levels in J/mol (inUnitsOf). What its boxes hold is then put there as for any other edit (2), so T and
-//      a μ° carry alike in one edit or two. (A Maxwell–Stefan mixture's flow is refused there: planned.) The carried error is dropped (a lost estimate).
-//   2. What can't change in no time is the amount in each place; levels, φ and a driven terminal's voltage can. So
-//      every store's amount is the old one's, box by box (a region's species, a trap, a port's surface, by place; a
-//      face's own, an adsorbate, by name), and φ̂, the levels and the voltages follow from it on the new device's
-//      rows (3), whatever its terminals are driven by. So a μ° or a c_ref changed in one region moves nothing through a
-//      face (but between the two boxes a tie joins there), a dipole moves no ion, and an ion of D 1e-40 is carried as one of D 0.
-//      (A length is no process: 2d. A fixed charge edited beside sealed ions is
-//      a net charge, with its field: none has had time to go to it. Where the field can't be put on the rows, or the
-//      region is strictly neutral, the carry is refused, naming the charge.) But:
-//      - an ion a reservoir feeds, a contact or port held at a voltage, with nothing but diffusion between, is carried at the level that
-//        holds its amount (follow), so that beside its reservoir it can screen: its boxes' amounts then move only as φ̂ asks on the new rows. φ̂ goes
-//        with the contact's, which is read in the contact's own box: to where the ions held there have the net charge they had, whatever
-//        was edited (the bath, its electrode, the material) and however the bath is written. At an end held at a voltage φ̂ goes there, and by
-//        place between two such ends; at one a current or a source behind R drives, φ̂ stays and V̂ goes the other way. Behind a membrane's leak an ion keeps
-//        its amounts, as behind a wall, and so do one that only a driven end feeds (a cell's A⁻, which its membrane blocks) and an adsorbate.
-//      - electrons and holes (e-, h+, or any species its material gives a band) a contact feeds, itself or through recombination, keep their levels, and a wire that drives them its voltage (pinned). Their
-//        amounts kept instead are right too, and raise nothing like a kilovolt, but the dielectric time then has to be stepped through after every edit,
-//        with currents of 1e7 A/m² in the first frame, and a steady solve starts far from its answer. (classesOf)
-//   2a. Onto new nodes (another grid; a length that changes the number of cells, or their places beside what they hold, 2d) the old device is put on them first, as it
-//      is (onNodes), so that what changes there is the grid's error alone, and any edit then goes from node to node by
-//      2. In that first step each ion that moves keeps its levels, as mapped, not its boxes' amounts: the interpolations of two
-//      ions' amounts differ by a charge through the bulk, volts across a micrometre and kilovolts across a millimetre,
-//      where φ̂ following at kept levels has them screen one another. Its total is kept all the same: each
-//      stretch's levels (with a driven contact's voltage, where it stores no charge itself) are shifted together until what the
-//      state on its rows holds is the old amount (meetLaws, a medium's net charge an unknown and an equation of its own:
-//      movesOf), or the carry is refused, with both numbers. What doesn't move is spread by place, an old box's
-//      amount evenly over the new ones it overlaps.
-//   2b. Onto a new cross-section (an edit of geometry), what the state means per unit of section is
-//      kept: the old state is read in the new section first (inSection: the old definition and grid
-//      compiled with the new geometry), so rules 2–3 keep each box's concentration (its amount
-//      ∫A dx over it), a plate's charge per area, and a held current's density and a series R per
-//      area (each terminal's section ratio: a contact's at its end, a port's over its window).
-//   2c. Every total the drive conserves is compared at the end with what it should be: c0's, summed from the new definition over the new device's boxes, where it was
-//      c0's, else the old state's in the new section and lengths (ledgerOf). One that misses it by more than
-//      1e-9 of its terms said: amounts [{ what, before, after }], what as r.amounts labels it, on the 'carry.charge' warning
-//      where there is one, else on 'carry.amount'. A new device that reads the state as the old one did, bit for bit
-//      (an edit of a diffusivity, a rate: sameReadings), has it as it is.
-//   2d. Onto new lengths, or a new cross-section, a longer region holds more of the same material, a shorter one less: the definition writes densities, so its
-//      fixed charge comes with the length, and what it holds must too, or the difference is a net charge nobody put there. The length goes in, or comes out, where the region is
-//      neutral: a layer beside a face (a depletion, accumulation or double layer) is as wide as its charge and the voltage across it make it, whatever
-//      lies past it, so it keeps its cells' widths (cellsBefore; stretched with the region, a depletion layer would be handed carriers where there can be none,
-//      and at a contact held at a current or open its voltage would go by the stretch). Beside a port's window the length goes in past the window, which keeps what lay in it, and an
-//      electrode spread through it the ions that answer its charge, place for place (atWindows, restock). The old state's amounts are put in the
-//      new device first (restock), and rules 2 and 3 keep those. Each total nothing changes (a combination over stretches: an ion sealed in, a pair that reacts, sites and
-//      what sits on them) that is still what c0 makes it in the state changes by what c0 makes of the new device beside what it made of the old
-//      (writtenTotals): a cold start's, wherever the ions went and however often a length went out and back. (Still c0's: to a part in a hundred, asked once, and the difference
-//      kept with the state, recipeOf, through every carry, solve and frame after.) What c0 makes is its integral, not its sample on some nodes (madeOf): a grid is no process, so onto new nodes alone every total is
-//      kept, a salt's and a neutral species' alike. But a fixed charge's profile is read afresh there, and the ions c0 set beside it follow it by that much
-//      charge (resampled). What can't move isn't moved. The
-//      rest is the lengthened profile, every concentration as it was, and no more than the totals and charges need: one multiplier for each total,
-//      so that a reaction at equilibrium stays there (but between ions one of which can't move), and one ψ in each box for its net charge, which stays what it was, the new
-//      material being neutral. A total that isn't c0's any
-//      more is the lengthened profile's. Where the totals ask another charge than the boxes' have (walls of another area), the layers at a wall held at a voltage make it up;
-//      and what still can't be had is said (2c).
-//   3. The state is then put on the new device's algebraic rows (Gauss, faces, terminals) as a
-//      transient's jump is (step-start.js projectStart, before = the carried state): every box keeps
-//      its amount to 128 ulps (2's fed ions their levels), every terminal driven by a current or behind R its
-//      whole charge, its plate's and the ions' in its boxes, and every floating conductor (a metal no contact
-//      holds at a voltage through its own cell) its faces' charges summed. Those charges are the old state's: a
-//      plate that holds no box (and a conductor's face levels, together) has its V̂ moved on the new device
-//      before the projection until it stores it, to the projection's tolerance (restoreCharges), since an edit can change
-//      how the carried unknowns make it (a plate's C doubled at its carried V doubles its charge); one with
-//      boxes is given the total to keep (chargeTargets), so a pinned plate's own share follows its end box. Where no terminal is at a voltage the charges
-//      say nothing of the whole device's level, which the currents set, and they are what they were: one terminal behind R keeps its V instead (grounding, step-start.js). A
-//      charge that moves anyway is refused, never said as moved. (A driven contact whose voltage 2 keeps stores
-//      what that makes.)
-//      A terminal held at a voltage keeps its V; its stored charge (a plate's, a pinned contact's) is
-//      what Gauss makes of the carried state there, so it can move (a regrid's charge profile, an edit
-//      of a sealed region's fixed charge: its electrons kept, its donors doubled, the difference its
-//      net charge, held against the plates). Each that moves by more than 1e-9 of the larger of its
-//      own charge and the device's gross charge (Σ|charge| over its stores) is recorded (carried.charges
-//      { name: { before, after } }, C/m²) and said (warning 'carry.charge', naming each region whose
-//      fixed charge the change moved, and, for an edit, what each species gained or lost: a stretch
-//      open to a reservoir keeps its levels (rule 2), so its reservoir supplied the charge's counterpart
-//      at once, and the transient that would have brought it is skipped).
-//   3a. In a strictly neutral region (ε = 0) no row of rule 3 sets φ̂ along it, the currents do: φ̂ there, and a driven end's V̂, are those of one
-//      backward-Euler step on, of no length to speak of (instant), and they alone: no amount is the step's, or a fast reaction would have gone on in no time.
-//   4. Clock kept. Its laws' targets are its own amounts' (each conserved combination of the new
-//      drive), its controls and drive sample the old ones by terminal name. The BDF2 history, the
-//      last step's terminal currents and tie fluxes are not carried: the next advance starts with a
-//      backward-Euler step, and a carried state with history says so (warning 'carry.restart'; not
-//      for a switch of a drive's kind that a call names, atCall, below, where the restart is the
-//      call's own and the promise holds across it). Its
-//      terminal currents are its own on the new device: the step's Shockley–Ramo reading at it
-//      (state-current.js, the drive held still), which solution() reports and rule 5 holds (read as
-//      a steady state's, its contact boxes' supplies, it would be wrong off a steady state; where the
-//      reading can't be made, NaN, said by warning 'carry.current'). The
-//      status is 'carried', which impedance, stability and branch refuse (solve from it first),
-//      except across a drive's kind alone (rule 5). Where the state's steps took Gauss's rows as their
-//      change over the step (advance's stable form, state.history.gaussFirst), the carried state's
-//      steps begin in it (history { gaussFirst: true }, no step behind it): rule 3 leaves only the new
-//      rows' rounding in its residual, which the form carries. (Not kept, the next steps would begin
-//      on the ordinary rows and take them to their rounding: twin states a rounding apart, carried by
-//      an edit or a regrid, would part by many times the promise, ok and silent.) The projection itself
-//      stays absolute: onto a new grid the interpolated state's Gauss residual is the interpolation's,
-//      not a rounding, and the form would carry it on (by reading, not measured); measured, the
-//      absolute projection moves twin starts apart by at most ~1e-15 RT.
-//   5. Between two drive variants of one definition (a terminal held at V, at I, or at V behind R:
-//      variant(), below) nothing but the terminals changes: every unknown is copied exactly, a new
-//      terminal voltage is the old drive's, and the switched terminal's drive is the state's own (a
-//      current its readout, (V_src − V)/R behind R; a voltage its V; a source behind R' at V + I·R').
-//      A steady state stays steady (its status and certificate kept, its last step's readings too),
-//      but not its errorBound, which bounded the other problem's root (at a reverse diode a held
-//      current's root moves 637× further per unit of residual than a held voltage's): a solve from it
-//      bounds it again. The switch is a new steady problem only once a call names another value.
-//      Each light keeps the state's multiple of its definition, by name, through any of these rules; one the
-//      old device didn't have is at its definition.
-//   6. advance's carried error (state.carried) comes along, mapped as the unknowns are (rule 1): copied
-//      by meaning across a drive's kind, interpolated between the old nodes onto a new grid; a
-//      terminal voltage the old device held as a drive carries none (it was exact); its BDF2 part
-//      (Eprevious) goes with the history. A lost estimate stays lost, and a promise: false call's
-//      state stays unpromised (a start for the next promised call). (Dropped, a reverse diode after a
-//      coarse first call, switched V → I → V, would come back ok far off its scale, saying it was
-//      near.) The rest of rules 2–3's change isn't the time stepping's error, and isn't counted.
-//
-// variant(model, kinds) → the model with terminals driven otherwise: kinds { name: 'V' | 'I' | ['R',
-// Ω·m²] }, the others as model's. Compiled once per kind set and held by its family (its root's
-// definition and options), so a state of one names its variant by its key. stateModel(model, state) →
-// the variant of model's family the state belongs to, or null. atCall(model, state, controls) → the
-// variant a call runs on ({ model, state, controls }) or { reason }: the state's own variant, switched
-// where the call names another kind (I on a terminal held at V; R; V on one held at I), the state
-// carried across by rule 5; each terminal the call doesn't name keeps the state's drive (its value and
-// kind), cold the definition's. A state no device of model's family or lineage has made is refused,
-// naming carry. Every verb starts here (steady.js, advance.js, impedance.js, stability.js, branch.js,
-// readout.js).
+// What a carried state is (why, and what was tried instead: docs/internals.md, "Carry, regrid and edit"):
+// - Every unknown is matched by what it means, never by its index: its region, face, species or terminal by
+//   name, and its place along the region. What has no counterpart is refused, naming it.
+// - An edit takes no time, so each box keeps the amounts it holds, and φ̂, the levels and the driven voltages
+//   follow. Two exceptions keep their levels: an ion that a contact held at a voltage feeds by diffusion alone,
+//   and electrons and holes (classesOf).
+// - Onto other nodes the old device goes first as it is, then the edit, node to node. Ions that move keep their
+//   levels there, shifted together until each conserved total is the old one (meetLaws).
+// - A longer region holds more of the same material, put in where the region is neutral (restock, cellsBefore).
+// - Then the algebraic rows are met as after a jump (projectStart). A terminal held at I or behind R, and a
+//   floating conductor, keep their stored charge, or the carry is refused; one held at V keeps V, and a charge
+//   that moved is said ('carry.charge'). A conserved total that moved is said ('carry.amount').
+// - The clock, the drive and the lights' multiples are kept; the BDF2 history isn't ('carry.restart'). advance's
+//   error estimate is kept, but not across a change of T. The status is 'carried': impedance, stability and
+//   branch refuse it. Its currents are the step's Shockley–Ramo reading, NaN where that fails ('carry.current').
+// - A switch of drive alone changes no unknown. A steady state stays steady but loses its errorBound, which
+//   bounded another problem's root.
 import { compile, copyDefinition } from './compile.js';
 import { profileAt, c0At } from './definition.js';
 import { evaluate, affine } from './assemble.js';
@@ -482,7 +352,7 @@ function keepsItsOwn(old, from, now, to, restarted) {
 }
 
 // start: the state is for a solve alone (live()'s slider, api.js starts): what shows it or steps on from it, its terminals'
-// currents and the φ they set in a strictly neutral region (rule 3a), is left out, as the solve replaces both. Its amounts,
+// currents and the φ they set in a strictly neutral region, is left out, as the solve replaces both. Its amounts,
 // its refusals and its words are the carry's whole.
 export function carry(model, state, { from, start = false, restarted = [] } = {}) {
   try {
@@ -519,8 +389,7 @@ function keptDrive(model, old, shaped = old) {
   return Object.keys(kinds).length ? variant(model, kinds) : model;
 }
 
-// A state of old onto model (the contract's rules). Kinds alone (old and model one family's, the
-// same definition otherwise): rule 5, exact. shaped: old in model's cross-section (inSection).
+// A state of old onto model. Between two variants of one family nothing but the drive changes. shaped: old in model's cross-section (inSection).
 function carryBetween(model, old, state, shaped = old, start = false, restarted = []) {
   try {
     return carryRun(model, old, state, shaped, start, restarted);
@@ -539,7 +408,7 @@ function inUnitsOf({ layout: OL, spec }, state, s) {
   return { u: state.u.map((v, r) => (['V', 'phi', 'level'].includes(OL.kind[r]) ? (v + state.uLo[r]) * s : v + state.uLo[r])), uLo: new Float64Array(OL.n) };
 }
 
-// model's unknowns from old's by meaning (rule 1), into u and uLo: a node's along its region, a name's by name, a terminal's
+// model's unknowns from old's by meaning, into u and uLo: a node's along its region, a name's by name, a terminal's
 // voltage from a drive. seen(slot, list, w, o) as each is read. { exact: every one at an old node, invented: those with nothing }
 function mapOnto(model, to, old, from, src, driveOf, u, uLo, seen = null) {
   const L = model.layout, two = new Float64Array(2), invented = [];
@@ -583,7 +452,7 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
   const scaledDrive = (j) => (sT !== 1 && old.terminals[j].drive !== 'I' ? oldDrive[j] * sT : oldDrive[j]);
   if (sT !== 1) state = { ...state, carried: undefined };
   const u = new Float64Array(L.n), uLo = new Float64Array(L.n), two = new Float64Array(2);
-  // (advance's carried error, mapped as the unknowns are: rule 6)
+  // (advance's carried error, mapped as the unknowns are: dropped, a coarse run switched V → I → V came back ok, saying it was near)
   const was = state.carried, E = was?.E instanceof Float64Array && was.E.length === OL.n ? new Float64Array(L.n) : null;
   const noLo = E && new Float64Array(OL.n), twoE = new Float64Array(2);
   // (and where the promise began, each potential's start and largest excursion: advance's head. A terminal
@@ -613,7 +482,7 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
     need(!lost.length, `the old device's ${lost.slice(0, 4).map((g) => JSON.stringify(g)).join(', ')} ${lost.length > 1 ? 'have' : 'has'} no place in the new one: carry would destroy ${lost.length > 1 ? 'them' : 'it'}`);
   }
 
-  // the drive by terminal name: each terminal's own value, its kind the new device's (rule 5)
+  // the drive by terminal name: each terminal's own value, its kind the new device's
   const drive = Float64Array.from([...model.terminals.map((t, k) => {
     const j = old.terminals.findIndex((q) => q.name === t.name), ot = old.terminals[j];
     if (j < 0) return model.driveSample({})[k];
@@ -629,18 +498,18 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
     return Vhat + (I * t.R) / VT; // (behind R: the source that drives the state's current through it)
   }), ...lights]);
 
-  // (rule 3a: in strictly neutral water the currents set φ, and at a driven end V̂)
+  // (in strictly neutral water the currents set φ, and at a driven end V̂)
   const stepped = !switchOnly && strict(model);
   let out = { u, uLo }, laws = [], whole = null, at = null, had = null, recipe;
   recipe = recipeOf({ old, state, drive: oldDrive, from });
   if (switchOnly) {
-    // rule 5: nothing moves
+    // a switch of drive: nothing moves
   } else {
     at = { old: shaped, state, drive: oldDrive, from };
     const grows = !switchOnly && model.spec.regions.some((reg, r) => reg.length !== shaped.spec.regions[r].length) ? cellsBefore(model, shaped, state, oldDrive) : null, same = !grows && sameNodes(model, shaped), before = { old, state, drive: oldDrive, from }, regrid = !same && sT === 1 && shaped === old && sameButGrid(shaped.definition, model.definition), backed = backgrounds(before);
     let written = null;
     if (regrid) {
-      // a regrid alone (rule 2a): the new device is the old one on other nodes
+      // a regrid alone: the new device is the old one on other nodes
       const on = oldAmountsOf(model, shaped, state, oldDrive, from, to);
       on.backed = backed;
       written = resampled(model, to, at);
@@ -663,7 +532,7 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
         // (node for node: theirs are the new one's, wherever each was)
         mapOnto(model, to, mid, meanings({ spec: { ...mid.spec, grid: model.spec.grid }, layout: mid.layout }), again, (j) => (sT !== 1 && mid.terminals[j].drive !== 'I' ? midDrive[j] * sT : midDrive[j]), u, uLo);
       }
-      // the edit, from node to node (rule 2)
+      // the edit, from node to node
       written ??= writtenTotals(model, to, before, recipe);
       had = oldAmountsOf(model, at.old, at.state, at.drive, at.from, to);
       if (shaped !== old || model.spec.regions.some((reg, r) => reg.length !== old.spec.regions[r].length)) restock(model, at.old, at.from, had, written, true);
@@ -689,7 +558,7 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
     if (read.why) warnings.push(currentUnread(read.why));
     terminals = read.terminals;
   }
-  // rule 2c: each conserved total against the old state's, named and summed as r.amounts has it (a node's immobile
+  // each conserved total against the old state's, named and summed as r.amounts has it (a node's immobile
   // stores with the others of their name), and the species in those that moved
   // (and against the device's ions, 1e-3 of them: a plate's own charge, a law where it blocks, may be a rounded zero)
   let ions = 0;
@@ -707,7 +576,7 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
   }
   const part = ({ before, after }) => Math.abs((after - before) / (before || Number.MIN_VALUE));
   const amountsMoved = [...byName.values()].filter((e) => e.moved).map(({ label, single, nodes, before, after }) => ({ what: single ? summedLabel(label, nodes) : label, before, after })).sort((x, y) => part(y) - part(x));
-  // rule 3 at a held voltage: each terminal's stored charge as Gauss makes it, recorded where it moved
+  // held at a voltage: each terminal's stored charge as Gauss makes it, recorded where it moved
   const charges = {};
   if (!switchOnly) {
     const ows = evaluate(shaped, state.u, state.uLo, oldDrive, sample(shaped).ws);
@@ -738,8 +607,7 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
       const fixedOld = had ? fixedCharges(at.old, had.ows, had.fixed) : fixedCharges(shaped, ows), fixedNew = fixedCharges(model, ws);
       const changed = [...fixedNew].filter(([r, q]) => fixedOld.has(r) && !(Math.abs(q - fixedOld.get(r)) <= 1e-9 * Math.max(Math.abs(q), Math.abs(fixedOld.get(r)))));
       const digits = (x) => Number(x.toPrecision(4)).toExponential();
-      // (an edit's moved charge is matched by what the open stretches gained or lost, their levels kept
-      // (rule 2): their reservoirs supplied it at once, where the device would have taken a transient)
+      // (an edit's moved charge is matched by what the open stretches gained or lost, their levels kept: their reservoirs supplied it at once, where the device would have taken a transient)
       const regridOnly = sameButGrid(old.definition, model.definition);
       const supplied = regridOnly ? [] : suppliedAtOnce(model, ws, shaped, ows, had).filter(([name]) => !madeOrLost.has(name));
       const amountUnit = unit === 'C' ? 'mol' : 'mol/m²';
@@ -765,14 +633,14 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
     modelKey: model.key, u: out.u, uLo: out.uLo, targets, driveSample: drive, controls: model.controlsOf(drive),
     ...(recipe && { recipe }), status: steady ? 'steady' : 'carried', ...(state.time !== undefined && { time: state.time }),
     ...(steady && state.certified && { certified: state.certified }), ...(terminals && { terminals }),
-    // (rule 4: Gauss's stable form, where the state's steps were in it)
+    // (Gauss's stable form, where the state's steps were in it: without it two starts a rounding apart part by many times the promise)
     ...(!steady && state.history?.gaussFirst === true && { history: { gaussFirst: true } }),
     ...(gaussAllowance && { gaussAllowance }),
     // (a switch of a terminal's drive is the same device, so its run goes on; an edit's or a regrid's begins one)
     ...(switchOnly && state.energy && { energy: energyOnto(model, old, state.energy) }),
     ...(E ? { carried: { E, efolds: was.efolds ?? 0, ...(was2 && !colOf.includes(-1) && { excursion: { from: exFrom, refs: exRefs, most: exMost } }), ...(was.largest && { largest: was.largest }), ...(was.capped && { capped: true }) } } : was?.lost ? { carried: { lost: was.lost } } : was?.unpromised && { carried: { unpromised: true } }),
   };
-  // Rule 3a: nothing stores a charge there, so φ and V̂ answer to the currents. They are one step's, of no length to speak of, and they alone: every
+  // Nothing stores a charge there, so φ and V̂ answer to the currents. They are one step's, of no length to speak of, and they alone: every
   // amount stays, its level with the φ beside it, and the state goes on the rows again
   if (stepped && out.again && !start) {
     const t1 = instant(model), step = (from) => advance(model, { ...from, time: 0, carried: undefined }, {}, { t0: 0, t1, initialStep: t1, promise: false, rtol: 0.1, atol: 10, maxAttempts: 4 }), on = step(next);
@@ -940,7 +808,7 @@ function oldAmountsOf(model, old, state, oldDrive, from, to) {
   return { ows, byGroup, was, now };
 }
 
-// --- what a definition's c0 makes of each total nothing changes (rule 2d)
+// --- what a definition's c0 makes of each total nothing changes
 const still = (model, st) => { const mat = model.spec.materials[model.spec.regions[model.spec.grid.nodeRegion[st.box]].material]; return !mat.ms && !(mat.D?.[st.species] > 0); };
 // a store's share of a combination w over stretches and terminals (facts.js's pairs): through its stretch, or the terminal that holds its box
 function shareOfStore(model, w) {
@@ -1092,7 +960,7 @@ function onWindows(was, now) {
   }
 }
 
-// Rule 2d. The old state's amounts (had), each box grown as the new device has it (its nodes the new one's; or, onto other nodes, as it was), put at the
+// A new length or section. The old state's amounts (had), each box grown as the new device has it (its nodes the new one's; or, onto other nodes, as it was), put at the
 // totals written: every concentration as it was, and then no more than that needs. What can't move isn't moved. The rest are f·b·exp(Σ xλ − zψw): one λ for
 // each written total, x what the species counts in it (so a reaction at equilibrium stays there), and one ψ in each box, for its net charge, which stays
 // what it was: the new material comes neutral. Fed ions and carriers count in that, and w is 1 for an ion that moves, and falls to
@@ -1252,7 +1120,7 @@ function keptOf(model) {
 // tap (its whole charge the ions in its boxes), an end held neutral in a strictly neutral region
 const holdsBoxes = (L, t) => L.terminalSlot[t] >= 0 && !L.terminalFold[t].length && L.readbacks.some((rb) => rb.kind === 'supply' && rb.terminal === t && rb.node >= 0);
 const uncharged = (model, t) => chargelessTerminal(model, t) || (!model.layout.stores.some((st) => st.terminal === t) && !model.layout.readbacks.some((rb) => rb.kind === 'charge' && rb.terminal === t));
-// How each stretch is carried (rule 2), by what feeds it. A reservoir: a contact or port held at a voltage, its ion
+// How each stretch is carried, by what feeds it. A reservoir: a contact or port held at a voltage, its ion
 // itself (not what a reaction makes of it, whose rate takes time; a face it passes by a rate is one stretch, a membrane's
 // leak and a heterojunction's emission alike): the stretch's levels are kept. A
 // driven terminal's boxes: a group, that terminal with the stretches and other driven terminals' boxes it exchanges
@@ -1460,7 +1328,7 @@ function follow(model, { old, state, drive: was0 }, { was, now }, levels, u, uLo
   }
 }
 
-// Rule 2: model's state, from unknowns u that mean what the old state's do, with what each box stored in it (place), or, on new
+// model's state, from unknowns u that mean what the old state's do, with what each box stored in it (place), or, on new
 // nodes, what each stretch did. at: the old device, its state, drive sample and meanings.
 function settle(model, at, to, u, uLo, drive, place, had = oldAmountsOf(model, at.old, at.state, at.drive, at.from, to), written = null) {
   const L = model.layout, two = new Float64Array(2), total = ledgerOf(model, at.old, had, to, place), classes = classesOf(model, place), kept = new Set(classes.pinned.map((t) => L.terminalSlot[t]));
@@ -1530,7 +1398,7 @@ function sameNodes(a, b) {
     return true;
   });
 }
-// Where a length is put in or taken out (rule 2d): each region's new cells as long as what was there in the old device, or null where that is the same
+// Where a length is put in or taken out: each region's new cells as long as what was there in the old device, or null where that is the same
 // share of every one. A region is neutral but for its layers, where the charge is a good part of the ions', or φ̂ goes by a good part of one RT in a Debye length. A
 // layer keeps its width: each old cell grows by exp(m·w), w its neutrality. Where the layers leave less than a fifth of the region, in the old device or the new, they grow
 // too, the more the less there is, and where nothing is neutral every cell alike. (And alike where a place has a meaning of its own: a fixed charge, or
@@ -1757,7 +1625,7 @@ function sectionScale(old, shaped, name) {
 // whether t's series R is ot's in t's section (scale: the terminal's area ratio, new over old)
 const sameR = (t, ot, scale) => t.drive === 'R' && Math.abs(t.R - ot.R / scale) <= 1e-12 * t.R;
 
-// Rule 3's kept charges, before the projection: each terminal driven by a current or behind R (a plate's, a
+// The charges kept, before the projection: each terminal driven by a current or behind R (a plate's, a
 // pinned contact's, a capacitive port's) and each floating conductor (a metal no contact holds at a voltage
 // through its own cell, projectStart's islands) holds the old state's charge on the new device, its V̂ (a
 // conductor's face levels together) moved until it does. The projection keeps the charge of the state it is
@@ -1872,7 +1740,7 @@ function allowanceOf(model, done, { old, state }, ws) {
   return out.some((x) => x > 0) ? out : null;
 }
 
-// Rule 3: onto the algebraic rows as a transient's jump (projectStart, its start the carried state itself), each kept store at its
+// Onto the algebraic rows as a transient's jump (projectStart, its start the carried state itself), each kept store at its
 // amount (amounts, NaN where none is kept), each driven terminal at its charge (charges) or, pins, its voltage
 function project(model, u, uLo, drive, levels, amounts, charges, pins) {
   const L = model.layout, before = sample(model), x = sample(model);

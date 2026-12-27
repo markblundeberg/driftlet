@@ -1,4 +1,4 @@
-// Closed amounts that don't move (src/carry.js rule 2): a trap's two states, a fixed ion, a bound partner, a
+// Closed amounts that don't move (src/carry.js): a trap's two states, a fixed ion, a bound partner, a
 // redox site, a port's surface film, each conserved box by box. Onto another grid or an edited device every
 // new box takes the old amount that lies where it is. Truth by other routes: the definition's own density, a
 // cold solve of the new device, each region's total by the box rule on the public profiles, and the same

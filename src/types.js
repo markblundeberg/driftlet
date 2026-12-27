@@ -605,8 +605,8 @@
 
 /**
  * carry(): the state mapped onto this device (status 'carried': a start, not yet solved) and its
- * readouts; restarted (on an ok result) whether the carry restarted a part cold (warning
- * 'carry.restart').
+ * readouts; restarted (on an ok result) whether the time steps start afresh from it
+ * (warning 'carry.restart').
  * @typedef {Envelope<'carry'> & Readouts & { state: State, restarted?: boolean, carried?: { [detail: string]: unknown } }} CarryResult
  */
 

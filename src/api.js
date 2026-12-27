@@ -524,7 +524,7 @@ const namedIn = (ctl, k, name) => (k === 'light' ? ['light'] : k === 'V' ? ['V',
 function lastOf(from, ctl) {
   for (const { k, name, value } of from?.waves?.ended ?? []) if (!namedIn(ctl, k, name)) (ctl[k] ??= {})[name] = value;
   // (an R alone, on a terminal at a voltage or behind another R, is a new load on the same source, as live()'s set has it. Left to carry.js's
-  // rule 5, which keeps the device as it is, the source would move to V + I·R: 630 V for a diode at 0.65 V given 1 mΩ·m²)
+  // switch, which keeps the device as it is, the source would move to V + I·R: 630 V for a diode at 0.65 V given 1 mΩ·m²)
   for (const name of Object.keys(ctl.R ?? {})) if (from?.controls?.V?.[name] !== undefined && ctl.V?.[name] === undefined && ctl.I?.[name] === undefined) (ctl.V ??= {})[name] = from.controls.V[name];
   return ctl;
 }

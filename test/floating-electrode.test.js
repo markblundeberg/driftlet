@@ -53,7 +53,7 @@ test('N1: a floating Pt in Fe³⁺/Fe²⁺ with Cl⁻ adsorbing solves cold to i
 
 test('N1: a steady state that holds a reaction far from equilibrium because nothing resolves its rate is said frozen (solve.frozen); a held voltage, which supplies any rate, and the rest are not', () => {
   // the frozen state 1.x's start reached: the Pt held at +2.8243 V (a full chloride layer, its sites
-  // 2.5e-59 bare), switched to I = 0 as it stands (a switch keeps a steady state's status, carry rule 5).
+  // 2.5e-59 bare), switched to I = 0 as it stands (a switch keeps a steady state's status).
   // Held, the contact supplies whatever the throttled couple draws: steady, unsaid. Floating, nothing
   // balances the couple's 9e-44 mol/(m²·s) at 135 RT, and its V is the start's, not the couple's.
   const dev = compile(cell()), root = internalsOf(dev).model;

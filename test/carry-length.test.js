@@ -1,6 +1,6 @@
-// A region made longer or shorter holds more, or less, of the same material (src/carry.js rule 2d): what a page's
+// A region made longer or shorter holds more, or less, of the same material (src/carry.js): what a page's
 // thickness slider shows is what a cold start of the edited device would, and a slider dragged there and back leaves nothing behind. And what a
-// reservoir feeds is carried beside the reservoir's own level (rule 2).
+// reservoir feeds is carried beside the reservoir's own level.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, units, FARADAY, GAS_CONSTANT } from '../src/index.js';

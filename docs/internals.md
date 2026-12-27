@@ -1850,8 +1850,8 @@ history's and impulses' too.
 
 ### Carry, regrid and edit
 
-carry.js holds `regrid`, `edit` and `carry`, and the drive variants they start from. **Its contract,
-at its head, states the rules by number; this section says why they are what they are.**
+carry.js holds `regrid`, `edit` and `carry`, and the drive variants they start from. Its head says
+what a carried state is; this section says why.
 
 **A drive's kind is a control of the call.** `variant(model, kinds)` compiles the definition with a
 terminal held at V, at I or behind R, once per kind set. Every verb starts at
@@ -1885,7 +1885,7 @@ any other, naming carry.
 | T | each node's composition; φ within a region and a held V in volts |
 | a species, region or port added or removed; regions reordered or renamed | refused, by name |
 
-**What can't change in no time is the amount in each place** (rule 2). φ, the levels and the driven
+**What can't change in no time is the amount in each place.** φ, the levels and the driven
 voltages follow on the new device's rows. **Rejected: keeping an ion's level and letting φ move:**
 the ion has then drifted in no time, with every total exact (a perovskite's vacancies crossed it in
 a doping edit, V_oc 55 mV off).
@@ -1901,7 +1901,7 @@ a doping edit, V_oc 55 mV off).
 - **Across T** the old state is first put in the new thermal units, by volts and J/mol. **Rejected:
   copying the unknowns,** which changes the amounts silently.
 
-**Onto new nodes** (rule 2a) the old device goes on them first, unedited (`onNodes`), and the edit
+**Onto new nodes** the old device goes on them first, unedited (`onNodes`), and the edit
 then goes node to node. In that one step the ions that move keep their levels. **Rejected:
 interpolating each ion's amounts:** two ions a part in 1e6 apart are a charge through the bulk,
 kilovolts with every total exact. At kept levels they screen each other.
@@ -1913,7 +1913,7 @@ kilovolts with every total exact. At kept levels they screen each other.
 - What doesn't move (a trap, a fixed ion, a port's surface) is spread by place, an old box's amount
   evenly over the new boxes it overlaps, so it keeps its density.
 
-**A length isn't a process** (rule 2d). The definition writes densities, so a longer region brings
+**A length isn't a process.** The definition writes densities, so a longer region brings
 its fixed charge and its ions with it. **Rejected: keeping a film's ions as they were:** the added
 background is a net charge that the carriers hide, and the current is wrong with every book
 balanced.
@@ -1938,13 +1938,13 @@ balanced.
 its state into the new T's units, what the new lengths and c0 make of each total, then every other
 change, box by box, in one go.
 
-**Then the algebraic rows** (rule 3), by the projection a jump takes (step-start.js `projectStart`).
+**Then the algebraic rows,** by the projection a jump takes (step-start.js `projectStart`).
 A terminal driven by a current or behind R keeps its stored charge; one held at a voltage keeps its
 V, and its charge is what Gauss makes of the state, said where it moves. Every conserved total is
 compared at the end (`ledgerOf`); a total that can't be met refuses the carry, as does a fixed
 charge edited beside sealed ions where its field can't be put on the rows.
 - Where nothing stores charge (ε = 0) no row sets φ̂ along the region: the currents do. So the carry
-  takes one step of next to no length (`instant`, rule 3a) and keeps its φ̂ and V̂, if the rows still
+  takes one step of next to no length (`instant`) and keeps its φ̂ and V̂, if the rows still
   pass and another step goes on from there. **Rejected: keeping all of that step:** fast chemistry
   runs in it, and an edit has then reacted what it carried.
 - The clock is kept, and Gauss's [stable form](#gausss-rows-as-their-change); the BDF2 history

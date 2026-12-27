@@ -43,9 +43,9 @@ test('a lost estimate refuses by name under the promise, and is a named warning 
 });
 
 // F1. A drive-kind switch dropped state.carried: after a coarse fixed-step first call (its estimate
-// 82× its scale, said and kept), a round trip V → I → V by carry (rule 5: nothing but the terminals
+// 82× its scale, said and kept), a round trip V → I → V by carry (nothing but the terminals
 // changes), or the next call naming a series resistance, came back ok 78× and 32× its scale off,
-// saying 1.5×. The carried error now survives both routes (carry's rule 6), and the call refuses on it.
+// saying 1.5×. The carried error now survives both routes (carry.js), and the call refuses on it.
 test('a drive-kind switch keeps the carried error: carried V → I → V, or R named at the call, the next call says what it carries in, or refuses on it', () => {
   const m = compile(diode({ Va: -1 })), s = ran(solve(m, null, { V: { left: -1 } }), 'steady'), c = { V: { left: -1.1 } }, t1 = 1e-7 / 1024;
   const coarse = ran(advance(m, { ...s.state, time: 0 }, c, { t1: 5e-11, step: 1e-12 }), 'the coarse first call');

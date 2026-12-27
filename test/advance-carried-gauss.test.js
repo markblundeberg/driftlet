@@ -40,8 +40,7 @@ for (const promise of [false, true]) {
   });
 }
 
-// A switch of a drive's kind (naming I on a terminal behind R, or R 0) carries the state exactly (carry.js
-// rule 5), its residuals with it, so their allowances go too: dropped, every frame at the crossing
+// A switch of a drive's kind (naming I on a terminal behind R, or R 0) carries the state exactly, its residuals with it, so their allowances go too: dropped, every frame at the crossing
 // refused the switch's state as its start
 test('advance: a switch to a held current or a held V at the point of zero charge restarts from the frame it switched', () => {
   const dev = electrode();

@@ -105,7 +105,7 @@ test('regrid mid-transient: the clock kept, the BDF2 history not carried (it say
   const fine = regrid(m, { hmin: 2e-10, hmax: 1e-8 }), c = carry(fine, a.state);
   assert.ok(c.ok, c.reason);
   assert.equal(c.state.time, a.state.time);
-  // (no BDF2 history, only Gauss's stable form where the state's steps were in it: rule 4)
+  // (no BDF2 history, only Gauss's stable form where the state's steps were in it)
   assert.deepEqual(c.state.history, a.state.history.gaussFirst ? { gaussFirst: true } : undefined);
   assert.deepEqual(c.warnings.map((w) => w.code), ['carry.restart', 'carry.charge']); // (its plates' charge, F7's test)
   assert.match(c.warnings[0].detail, /not carried onto a new device: the next advance starts with a backward-Euler step/);
@@ -419,14 +419,14 @@ test('F6: a carried state\'s terminal current is its own (the step\'s Shockley�
     const after = a.state.terminals.left.current;
     assert.ok(Math.abs(read.left.current - after) <= 1e-3 * Math.abs(after), `${g.spec.grid.nNodes} nodes: the carried state reads ${read.left.current}, its first femtosecond passes ${after}`);
     assert.ok(Math.abs(read.left.current + read.right.current) <= 1e-6 * Math.abs(after), `Kirchhoff at an instant: ${read.left.current} and ${read.right.current}`);
-    // rule 5 from the carried state: the held current is that reading
+    // a switch from the carried state: the held current is that reading
     const sw = carry(variant(g, { left: 'I' }), c.state);
     assert.ok(sw.ok, sw.reason);
     assert.equal(sw.state.controls.I.left, read.left.current);
   }
 });
 
-test('F7: rule 3 at a held voltage: a plate\'s charge moved by the carry is recorded and said, and an edit that changes a sealed region\'s fixed charge says what it leaves charged', () => {
+test('F7: at a held voltage a plate\'s charge moved by the carry is recorded and said, and an edit that changes a sealed region\'s fixed charge says what it leaves charged', () => {
   // a regrid mid-transient: the salt cell's plates took up +0.062% (55 → 135 nodes) and +2.2% (55 → 35)
   // with no word; held at a voltage, a plate's charge is what Gauss makes of the carried state
   const m = compile(fx.salt({ V: 0 })), s = solve(m, null);
@@ -477,7 +477,7 @@ test('F8: a kind switch keeps a steady state steady but not its error bound, whi
   assert.ok(r.ok && r.state.errorBound > 0, r.reason);
 });
 
-// An edit of T: a state's unknowns are in thermal units (η = μ̄/RT, φ̂ = φ/V_T), so copied by rule 1
+// An edit of T: a state's unknowns are in thermal units (η = μ̄/RT, φ̂ = φ/V_T), so copied as they stand
 // alone they meant another state: 100 mM of KCl beside its bath came out 0.018 mM at φ −84 mV, carried
 // from 280 to 310 K, silently (axon.html's temperature slider; neuro-src2). What a state means across a
 // temperature change is its composition and its potentials in volts: each node's concentration kept, a
@@ -568,7 +568,7 @@ test('F7: a battery particle carries through an edit or a regrid at rest, mid-di
   assert.ok(Math.abs(b1.terminals.right.V - b0.terminals.right.V) < 1e-6, `${b1.terminals.right.V} against ${b0.terminals.right.V}`);
 });
 
-test('rule 3: a terminal driven by a current or behind R, and a floating metal, keep their stored charge through an edit that changes how it is made (the public oracle\'s N4)', () => {
+test('a terminal driven by a current or behind R, and a floating metal, keep their stored charge through an edit that changes how it is made (the public oracle\'s N4)', () => {
   // A 10 nm oxide between a plate (C 0.01 F/m²) and a pinned contact, solved at 1 V and floated (I = 0),
   // then its plate's C doubled. The charge kept, the closed form: Q = C·V/(1 + C·L/ε) at the solve,
   // φ at the plate's edge Q·L/ε, and V = Q·L/ε + Q/C' after (1.26: 0.869231 V). Re-derived at the
@@ -692,7 +692,7 @@ test('a carry onto a new cross-section keeps what a state means per unit of it: 
 
 // The public oracle's 002530 (oracle-fixes-d's report, §3): a V-held gate over half a strictly neutral
 // salt cell open to a bath at its right end, its window then narrowed to half. A carry keeps an open
-// stretch's levels (rule 2), so the bath supplies the ions that matched the gate's lost half at once,
+// stretch's levels, so the bath supplies the ions that matched the gate's lost half at once,
 // and the warning says so with the amounts, where 1.26 kept the ions and let the charge flow out
 // through the solution (an RC of ~1 µs, then the salt's diffusion, ~L²/D). Both routes end on the
 // same steady state: the same change made as a drive (the gate as two ports, the removed half stepped

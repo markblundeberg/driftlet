@@ -260,7 +260,7 @@
 //   (diagnostics.currentReading).
 // - currentError: the linearized error carried step by step (state.carried, through every call that passes
 //   its state on, through a jump by its projection's own map, and through carry() and a drive switched at a
-//   call, mapped as the unknowns are: carry.js's rule 6). The numerical states solve the step's rows; the
+//   call, mapped as the unknowns are: carry.js). The numerical states solve the step's rows; the
 //   trajectory solves them with BDF2's defect, −c₃·h³·F̈ (BE's (h²/2)·Ḟ): one back-substitution a step with
 //   the step's own factor. Measured, not proved: within about 10% of the true error on decays, looser on an
 //   error the step's norm doesn't see. After a kink in the drive, where the step is long against a mode the
@@ -883,7 +883,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   if (typeof recorded === 'string') return fail(recorded);
   // a null start where a terminal holds a current or drives through a resistance: the device at rest, those
   // terminals open (I = 0; a source's behind R solved on the variant that holds its terminal at a current,
-  // and carried back, carry.js rule 5, its source at the V it rests at); but where the definition writes a
+  // and carried back, its source at the V it rests at); but where the definition writes a
   // region's c0 (a number or a profile: the composition the user means), the null state is its seeds,
   // projected as at a held voltage, with each terminal whose V is an unknown pinned at its V at rest
   // (diagnostics.start: 'seeds'). Either way the drive at t0 then steps on as a jump, and a terminal behind R
