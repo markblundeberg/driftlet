@@ -138,6 +138,10 @@ with $`D = 0`$ stay in their regions. Each may be:
 - `{ type: 'conductance', G }`: $`J = G \cdot (V_L - V_R)`$, G in S/m² (charged species);
 - `{ type: 'permeability', P }`: P in m/s ([membranes](#membranes)).
 
+The default suits a junction, not a membrane: name every ion that is on both sides of one, an impermeant one as
+`'blocked'`. One left out crosses as if no membrane were there, and beside another ion's rate the result says
+so (`definition.unnamed`).
+
 A species that takes part in a reaction at the face and exists on both sides has no default: give
 its link (`'blocked'` if it crosses only through the reaction), since free crossing alongside
 would short-circuit the kinetics. Nothing crosses a metal's face but by a reaction.

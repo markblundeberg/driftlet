@@ -234,12 +234,13 @@ A definition is one plain object, JSON-able:
   reactions) needs a `c0`, which fixes the amount it conserves; one a contact feeds starts at that contact's
   level. `c0` and doping may be profiles, `{ x: [...], values: [...] }` against the device's x (kit
   `tabulate(f, { x0, x1 })`). An ion exchanger, a gel, a glass or a solid electrolyte (YSZ) is a region with `fixedCharge`.
-- **Faces.** Between two regions of one material nothing is needed, nor between two strictly neutral solutions
-  (a Donnan face). Between two different materials, give the alignment: `{ dipole }` (the φ jump, right minus
+- **Faces.** Between two regions of one material, or two strictly neutral solutions (a Donnan face), nothing is
+  needed. Between two materials, give the alignment: `{ dipole }` (the φ jump, right minus
   left, V) or `{ step: { species: 'e-', value } }` (the conduction-band offset, right minus left, J/mol);
   `vacuumDipole` estimates one from electron affinities (docs/alignment.md). A membrane is `capacitance: { C }`
-  with `species` crossing it (`{ type: 'permeability', P }`, `{ type: 'conductance', G }`, `'blocked'`), and
-  beside a strictly neutral solution `diffuse: { epsr }`, its countercharge's Gouy–Chapman layer below the grid.
+  and, in `species`, each ion's way across (`{ type: 'permeability', P }`, `{ type: 'conductance', G }`,
+  `'blocked'`; one left out crosses freely), with `diffuse: { epsr }` for its countercharge beside a strictly
+  neutral solution.
 - **An electrode** is a metal region with `reactions` at its face, behind a contact holding the metal's
   electrons, `ohmic({ carriers: ['e-'], V })`. The face has no default: `phi: 'uncharged'` (no double layer, the
   textbook electrode, Nernst exact at rest) or `capacitance: { C, zeroCharge }` (`zeroCharge` the metal's V − φ

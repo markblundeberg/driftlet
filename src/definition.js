@@ -2205,7 +2205,7 @@ export function normalize(def, cells = null) {
   bulkContacts(bulkEnds, { species, reactions, light, ports, grid });
   neutralContacts(neutralEnds, { species, reactions, ports, grid });
   mixtureEnds({ species, materials, regions, faces, contacts, ports, reactions, grid, RT });
-  const warnings = [...mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) }), ...hostWarnings({ RT, materials, regions, species }), ...adsorbateWarnings({ RT, materials, regions, faces, species }),
+  const warnings = [...mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths: named.map((x) => x.path) }), ...unnamedWarnings({ species, materials, regions, faces, named }), ...hostWarnings({ RT, materials, regions, species }), ...adsorbateWarnings({ RT, materials, regions, faces, species }),
     ...barrierWarnings({ RT, species, materials, regions, contacts, grid }), ...beamWarnings({ def, light, materials, regions })];
   return { T, RT, VT, species, speciesIndex, materials, materialIndex, regions, faces, contacts, ports, reactions, grid, geometry, light, warnings };
 }
@@ -2451,6 +2451,34 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
         // Kw at 37 °C 3.5e-14, neither 25 °C's 1.01e-14 nor 37 °C's own; 1.x's wording)
         `an equilibrium constant there is e^(−ΔG°/RT) with ${m.mu0T} K's ΔG° at ${T} K (as if ΔS° were 0), neither ${m.mu0T} K's constant nor ${T} K's (Kw's own moves ~5× between 6 and 25 °C), and an electrode potential is off by its temperature coefficient, often tenths of a mV per kelvin. ` +
         `Give the material μ° for ${T} K and mu0T: ${T}, or leave them where that doesn't matter`,
+    });
+  });
+  return out;
+}
+
+// An ion that is on both sides of a membrane and not in its `species` (definition.unnamed). A face's default, local
+// equilibrium, is right where two materials meet; beside a species that crosses at a rate (a law, or a reaction that takes
+// it from one side to the other) it is a hole in the barrier, and the voltage and the amounts run down through it. An ion
+// is said beside another ion's rate, or beside any rate at a capacitance; a molecule beside another molecule's alone, and
+// then one that is no quicker (oxygen does pass a membrane that slows glucose, and a protein doesn't). Not said of a
+// species at two mu0, one a side: the page has written how it shares itself out between the two (two liquids that don't
+// mix). A band's carriers count for neither: a junction may slow one and leave the other free.
+function unnamedWarnings({ species, materials, regions, faces, named }) {
+  const out = [], list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+  faces.forEach((fc, f) => {
+    const { path, def: idef } = named[f], sides = [f, f + 1].map((r) => materials[regions[r].material]);
+    const solute = species.map((_, i) => i).filter((i) => !['e-', 'h+'].includes(species[i].name) && !sides.some((m) => m.band?.[i]));
+    const across = (rx, i) => ['left', 'right'].every((side) => rx.nu.some((t) => t.i === i && t.side === side));
+    const rated = solute.filter((i) => isObject(fc.links[i]) || (fc.reactions ?? []).some((rx) => across(rx, i))), molecule = (i) => species[i].z === 0, D = (i) => sides.reduce((most, m) => Math.max(most, m.D[i]), 0);
+    const beside = (i) => rated.some((k) => (molecule(i) ? molecule(k) && D(i) <= D(k) : fc.structure === 'capacitive' || !molecule(k)));
+    const free = solute.filter((i) => fc.links[i] === 'equilibrium' && !Object.hasOwn(idef?.species ?? {}, species[i].name) && sides[0].mu0[i] === sides[1].mu0[i] && beside(i));
+    if (!free.length) return;
+    const [names, by] = [free, rated].map((is) => is.map((i) => species[i].name)), one = names.length === 1, [L, R] = [regions[f].name, regions[f + 1].name];
+    out.push({
+      code: 'definition.unnamed', where: `${path}.species`, species: names,
+      message: `${list(names)} ${one ? 'passes' : 'pass'} freely between '${L}' and '${R}' here, as if nothing stood between them: the page says how ${list(by)} ${by.length > 1 ? 'cross' : 'crosses'} it, and not how ${list(names)} ${one ? 'does' : 'do'}.`,
+      fix: `In ${path}.species write each: ${names.map((n) => `'${n}': 'blocked'`).join(', ')} where nothing passes, { type: 'permeability', P } at a rate, or 'equilibrium' where it is meant to pass freely.`,
+      detail: `${path}: a species on both sides that its species doesn't name is at local equilibrium across it, its μ̄ the same on both sides at any flux. That is the default at a junction, and this face is a barrier to ${list(by)}`,
     });
   });
   return out;

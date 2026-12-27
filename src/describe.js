@@ -13,7 +13,7 @@
 // double layer forms there, and its cell count; a conductor its carrier and σ); each face
 // ('same material' where nothing is set there; else its structure, a capacitance's C and zeroCharge (one given
 // against a reference electrode with the V − φ it comes to),
-// a dipole, a diffuse layer's ε_r and sides, the species it passes by a law or blocks, its reactions
+// a dipole, a diffuse layer's ε_r and sides, the species it passes by a law or blocks (and then those it passes freely), its reactions
 // and their kinetics, its gates); each contact (its drive, its terminal, what it exchanges, its φ law,
 // and for a bath read through a reference ion where the bath's φ sits against its terminal: its SHE
 // level where H⁺ is in it), each port; the bulk reactions and where they run; each light; time scales
@@ -186,6 +186,8 @@ export function describe(def) {
       const sides = isObj(given.diffuse) ? [neutralSide(L) && L.name, neutralSide(R) && R.name].filter(Boolean) : [];
       const diffuse = isObj(given.diffuse) ? `; a diffuse layer below the grid (Gouy–Chapman, εr ${num(given.diffuse.epsr)})${sides.length ? ` on the ${sides.join(' and ')} side${sides.length > 1 ? 's' : ''}` : ''}` : '';
       const blocked = species.filter((sp, i) => linkType(fc.links[i]) === 'blocked' && materials[L.material].present[i] && materials[R.material].present[i]).map((sp) => sp.name);
+      // (what crosses as if no face were there, said beside what doesn't)
+      const free = species.filter((sp, i) => linkType(fc.links[i]) === 'equilibrium').map((sp) => sp.name);
       const lawsOf = species.flatMap((sp, i) => {
         const l = fc.links[i], t = linkType(l);
         return t === 'permeability' ? [`${sp.name} ${num(l.P)} m/s`] : t === 'conductance' ? [`${sp.name} ${num(l.G)} S/m²`] : [];
@@ -202,7 +204,7 @@ export function describe(def) {
       const kinetics = (rx, k) => (rx.k0 === 0 ? ' (switched off, k0 0)' : rx.srh ? ' (SRH)' : isObj(rx.saturating) ? ` (${saturatingText(rx.saturating)})` : rx.lambda !== undefined ? ` (Marcus–Hush–Chidsey, λ ${num(rx.lambda / FARADAY)} eV)` : rx.k0 !== undefined ? ` (Butler–Volmer, k0 ${num(rx.k0)} mol/(m²·s), α ${rx.alpha ?? 0.5}${steep(rx, fc.reactions?.[k])})` : '');
       const rx = (given.reactions ?? []).map((x, k) => (x.equation ?? '?') + kinetics(x, k));
       const gates = Object.keys(given.gates ?? {});
-      lines.push(`  ${label}: ${law}${align}${diffuse}${lawsOf.length ? `; crossing by a law: ${lawsOf.join(', ')}` : ''}${blocked.length ? `; blocked: ${blocked.join(', ')}` : ''}${rx.length ? `; reactions: ${rx.join('; ')}` : ''}${gates.length ? `; gates: ${gates.join(', ')}` : ''}`);
+      lines.push(`  ${label}: ${law}${align}${diffuse}${lawsOf.length ? `; crossing by a law: ${lawsOf.join(', ')}` : ''}${blocked.length ? `; blocked: ${blocked.join(', ')}` : ''}${free.length && (lawsOf.length || blocked.length) ? `; crossing freely: ${free.join(', ')}` : ''}${rx.length ? `; reactions: ${rx.join('; ')}` : ''}${gates.length ? `; gates: ${gates.join(', ')}` : ''}`);
     });
   }
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY, GAS_CONSTANT, units } from '../src/index.js';
-import { describe, ohmic, semiconductor } from '../src/kit.js';
+import { aqueous, bath, describe, ohmic, semiconductor, statusLine } from '../src/kit.js';
 
 const T = 300, length = units.um(2), density = units.perCm3(1e17), V = 0.01;
 const resistor = (doping = { donors: density }) => ({
@@ -109,4 +109,48 @@ test('a pinned contact that holds more of a carrier than a solid has atoms says 
   const [far] = byCode(layer(-3.8), 'definition.barrier');
   assert.match(far.message, /its barrier for e- is -7\.8 eV/); assert.match(far.fix, /In C60, a barrier of B eV is zeroCharge: 4 \+ B for e-\.$/);
   assert.deepEqual(byCode(layer(4.2), 'definition.barrier'), []);
+});
+
+// a face between two strictly neutral waters, a bath at each end
+const between = (face, left, right, molecules = {}) => { // (molecules: name → D)
+  const water = aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0, T: 298.15 }), put = (name, z, D = 1e-9) => { water.species.push({ name, z, cRef: 1000 }); water.materials.water.species[name] = { D, mu0: 0 }; };
+  put('P-', -1); Object.entries(molecules).forEach(([n, D]) => put(n, 0, D));
+  const [a, b] = [left, right].map((c) => Object.fromEntries(water.species.map(({ name }) => [name, c[name] ?? 1e-6])));
+  return { T: 298.15, library: [water], regions: ['out', 'in'].map((name) => ({ name, material: 'water', length: 1e-6 })), interfaces: { 'out|in': face }, contacts: { left: bath(a, { reference: 'phi', V: 0 }), right: bath(b, { reference: 'phi', I: 0 }) } };
+};
+
+test('an ion that a membrane\'s species leaves out is said, by name: K+ alone let through, and named in full the cell rests at K+\'s Nernst potential', () => {
+  const out = { 'Na+': 145, 'K+': 5, 'Cl-': 150 }, inn = { 'Na+': 10, 'K+': 140, 'Cl-': 150 }, wall = { capacitance: { C: 0.01 }, diffuse: { epsr: 78 } }, P = (p) => ({ type: 'permeability', P: p });
+  const rest = (species) => { const dev = compile(between({ ...wall, species }, out, inn)), r = dev.solve(); assert.ok(r.ok, r.reason); return { r, dev, V: r.terminals.right.V - r.terminals.left.V }; };
+  const nernst = ((GAS_CONSTANT * 298.15) / FARADAY) * Math.log(5 / 140), open = rest({ 'K+': P(1e-7), 'P-': 'blocked' }), [w] = byCode(open.r, 'definition.unnamed');
+  assert.ok(Math.abs(open.V - nernst) > 0.05, `${open.V}`); // (it matters: 12 mV for -86)
+  assert.deepEqual([w.species, w.where, w.note], [['Na+', 'Cl-'], 'interfaces["out|in"].species', undefined]);
+  assert.match(statusLine(open.r), /^Na\+ and Cl- pass freely between 'out' and 'in' here, .* \(definition\.unnamed\)$/);
+  assert.match(describe(open.dev.definition), /crossing by a law: K\+ 1\.00e-7 m\/s; blocked: P-; crossing freely: Na\+, Cl-/);
+  const shut = rest({ 'K+': P(1e-7), 'P-': 'blocked', 'Na+': 'blocked', 'Cl-': 'blocked' });
+  assert.ok(Math.abs(shut.V - nernst) < 1e-4, `${shut.V} for ${nernst}`);
+  assert.equal(statusLine(shut.r), '');
+  // (an edit names them too, and one that is let through on purpose says so)
+  const named = open.dev.edit({ 'interfaces/out|in/species/Na+': 'equilibrium', 'interfaces/out|in/species/Cl-': P(1e-9) }).solve();
+  assert.ok(named.ok, named.reason); assert.equal(byCode(named, 'definition.unnamed').length, 0);
+});
+
+test('where a face\'s default is right it is quiet: a sieve that shuts one ion out, a cell\'s oxygen, a junction that slows one carrier; and it speaks beside a pump and among molecules', () => {
+  const salt = { 'Na+': 100, 'Cl-': 100 }, P = { type: 'permeability', P: 1e-7 }, wall = { capacitance: { C: 0.01 }, diffuse: { epsr: 78 } };
+  const said = (def) => { const r = compile(def).solve(); assert.ok(r.ok, r.reason); return byCode(r, 'definition.unnamed').flatMap((w) => w.species); };
+  const all = { 'Na+': P, 'K+': P, 'Cl-': P, 'P-': 'blocked' }, gas = { ...salt, O2: 0.2, urea: 1 }, blood = { ...salt, albumin: 0.6, urea: 1 };
+  assert.deepEqual(said(between({ species: { 'P-': 'blocked' } }, salt, salt)), []);
+  assert.deepEqual(said(between({ species: all }, gas, gas, { O2: 2e-9, urea: 1.4e-9 })), []);
+  assert.deepEqual(said(between({ species: { ...all, urea: P } }, gas, gas, { O2: 2e-9, urea: 1.4e-9 })), [], 'what is quicker than a molecule that is slowed may well pass');
+  assert.deepEqual(said(between({ species: { ...all, urea: P } }, blood, blood, { albumin: 6e-11, urea: 1.4e-9 })), ['albumin']);
+  assert.deepEqual(said(between({ species: { 'K+': P, 'Cl-': P, 'P-': 'blocked' } }, salt, salt)), ['Na+'], 'with no capacitance too');
+  const pump = { equation: '3 Na+(right) + 2 K+(left) + ATP = 3 Na+(left) + 2 K+(right) + ADP', fixed: { ATP: 5e4, ADP: 0 }, saturating: { vmax: 1e-9, K: { 'Na+': 25, 'K+': 1.5 } } };
+  assert.deepEqual(byCode(compile(between({ ...wall, species: { 'Na+': 'blocked', 'K+': 'blocked', 'P-': 'blocked' }, reactions: [pump] }, { ...salt, 'K+': 5, 'Cl-': 105 }, { ...salt, 'K+': 5, 'Cl-': 105 })).solve(), 'definition.unnamed').flatMap((w) => w.species), ['Cl-']);
+  // (two liquids that don't mix: how each other ion shares itself out is written, in its two mu0)
+  const liquids = between({ dipole: 0, species: { 'K+': P } }, { ...salt, 'K+': 1, 'Cl-': 101 }, { ...salt, 'K+': 1, 'Cl-': 101 }), oil = structuredClone(liquids.library[0].materials.water);
+  for (const n of ['Na+', 'Cl-', 'P-']) oil.species[n].mu0 += 2e4;
+  liquids.library[0].materials.oil = oil; liquids.regions[1].material = 'oil'; liquids.interfaces['out|in'].species['K+'] = { type: 'conductance', G: 1 }; for (const end of Object.values(liquids.contacts)) end.bath.reference = 'Cl-';
+  assert.deepEqual(said(liquids), []);
+  const si = (name) => semiconductor('Si', { material: name });
+  assert.deepEqual(said({ T, library: [si('a'), si('b')], regions: ['a', 'b'].map((name) => ({ name, material: name, length, donors: density })), interfaces: { 'a|b': { dipole: 0, species: { 'e-': { type: 'conductance', G: 1e6 } } } }, contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) } }), []);
 });
