@@ -1,449 +1,53 @@
-// advance(model, state, drive, options) integrates to t1 and returns {ok, state, diagnostics, warnings} or
-// {ok: false, reason, diagnostics}. warnings ({ code, message, where? }) say what the model can't describe at
-// its final state (conditions.js cautions), steps on errorScale 'change''s floor, a cold start's conserved
-// amounts, a held current past an electrode's limiting current (advance.runaway), and a current within the
-// promise only through its resolution (advance.current-resolution).
+// The transient: variable-step BDF2 or backward Euler, and the promise that rtol is kept at the time a call returns.
 //
-// A null state is projected at t0, except where a terminal holds a current or drives through a resistance.
-// There, where the definition writes a region's c0 (a number or a profile, definition.js c0Given), the null
-// state is its seeds, projected as at a held voltage, each terminal whose V is an unknown (a held current's,
-// a source's behind R) pinned at its V at rest with that terminal open (diagnostics.start: 'seeds'; one that
-// stores nothing, chargelessTerminal, is algebraic: its V is solved from its current's balance at the seeds,
-// on its load line behind R, its rest V the guess, so row 0 is the c0's own state; where no rest is found, each is
-// pinned where the c0's own levels put it, seedVoltages): a rest state would lose the
-// composition written (a profile relaxes, a pump-less axon runs down), and the cold guess's V would leave a
-// charge on a plate that relaxes at the Debye time. Where no c0 is written, the null state is the device at
-// rest, solve's steady state with every such terminal open (I = 0) and the others at their drive at t0, and
-// the drive at t0 steps on as a jump from it, which keeps a terminal's charge (diagnostics.start: 'rest'; a
-// refused rest is advance's refusal). Either way a plate behind R starts as c0 left it, at the V it rests at,
-// and charges through R on the RC curve (test/behind-r.test.js): the cold start's composition is a guess, and
-// a held current drains a guess only slowly (a diode held at 1 µA/m² takes seconds to forget a built-in
-// forward bias). A supplied state keeps its physical charge and controls at t0.
+// CONTRACT
 //
-// A drive sample is {V: {name: volts}, I: {name: A/m²}} as each terminal's definition takes it
-// (model.driveSample), and light, { name: multiple of its definition's }; drive(time, side) samples it ('left'
-// on arrival at a breakpoint, 'right' otherwise). A light that jumps is a corner, no jump: nothing is stored in
-// it and no algebraic row reads it, so the state stands and the steps restart there (relight, below). A
-// terminal driven by a current, or through a resistance, keeps its storage across a jump (it passes no
-// impulse): its voltage moves with the algebraic rows. A held V equal to the starting state's displayed
-// voltage keeps its thermal sample where converting that display back to thermal units would round to another
-// sample. The comparison is in volts, so a distinguishable new voltage still takes the jump path.
+// advance(model, state, drive, options) → { ok: true, state, diagnostics, warnings, trace?, stopped? }, or
+//   { ok: false, reason, diagnostics } with no state (and the trace to where it stopped). It integrates to options.t1.
+// - state: a solve's, a carry's or an earlier call's. Null is a cold start: the definition's c0 projected onto the
+//   algebraic rows, or, where a terminal is held at I or behind R and no c0 is written, the device at rest with that
+//   terminal open (diagnostics.start: 'seeds', 'rest').
+// - drive: { V: { name: volts }, I: { name: A/m² }, light: { name: multiple } }, or drive(time, side), 'left' on arrival at a
+//   breakpoint. Its kinks and jumps go in options.breakpoints; a smooth feature narrower than span/32 needs a maxStep.
+// - The state returned owns its buffers, can be cloned, and goes on as one call would: it carries the BDF2 history, the next
+//   step, the carried error, and, between two ticks of the double t, the segment's own clock (state.clock).
+// - A jump in a held voltage is projected at kept amounts, its charge in state.impulses. A terminal at I or behind R
+//   keeps its charge through one. A call of no duration with a new drive returns that projection, the state at t0⁺.
 //
-// method: 'bdf2' (default) or 'be'. BDF2 starts with BE and uses step ratios up to 2. With step supplied the
-// driver takes fixed, clipped steps. A stalled solve or a failed species cut retries a fixed step on summed
-// balance rows where levels are weakly held; a successful retry keeps that basis for later fixed steps at
-// constant drive.
+// What rtol promises (adaptive steps, errorControl 'global'), at the end and, for currents and floating V, at each record. Each is
+// steered to about its scale here, and judged at three times it:
+// - every potential: (rtol + atol) RT, or, once it has moved more than EXCURSION RT since the promise began, that share of
+//   its largest excursion, measured against the terminals driven by a voltage (excursionRefs). It only loosens:
+//   an error taken while it was loose is still carried on the way back.
+// - every stored amount: rtol of itself, however small. concentrationAtol (mol/m³, or a map by bulk species) sets a
+//   floor for a trace that stands in for zero; under it, that species' level is loose too, and warned of as floored.
+//   A signed amount, a plate's charge or a layer's excess, is held to (rtol + atol) RT across its capacity.
+//   errorScale: 'change' measures an amount against its change instead: a small signal on a large background.
+// - every current: rtol·max(|I|, Z) + currentAtol + currentResolution, Z its size on the way through a zero (scaleOf); and
+//   every floating V: (rtol + atol)·V_T.
+// A current or a V past three times that refuses the call, but one small beside the largest reported there, or off by what
+// came in, which comes back with advance.accuracy. A state past it comes back with advance.state-error.
+// So ok alone doesn't say every unknown is within rtol. An error that can't be estimated is refused by name, never
+// passed in silence. The promise covers the stepping since the start, not the start's own error, and not the grid. It is
+// measured, not proved, and only on flows that forget their errors: a limit cycle's phase drifts, and a growing mode can
+// be stepped over (restCheck looks for one).
 //
-// A Newton solve that reaches its iteration cap with its rows passing for its last four iterations, or a
-// converged step whose storage audit (a species cut, a stretch, a process) fails, retries ordinary Gauss rows
-// as their changes from the step's start, the start's residual carried (step-equation.js, its head). The
-// retry holds Newton to stepTol on those differenced rows, whose rounding is ε of what the step changes; the
-// absolute rows to their own row tolerance (their rounding, ε of a box's charge, is all they can say); and
-// the physical audits. Once one has converged, later steps take that form first (diagnostics.gaussFirst), and
-// so do later calls: the mode is carried in state.history, since a chain of calls re-entering on the ordinary
-// rows at each call takes them to their rounding, past the promise at a tight rtol. The steps after a jump,
-// and from a start no step produced, begin in it (below). A step the form misses under adaptive steps is
-// rejected and retried at half the length in the same form (diagnostics.gaussFirstMisses); a second miss
-// before a step is accepted, misses past a tenth of the steps accepted, or any miss of a fixed step, take the
-// step as any other, on the ordinary rows and their retries, and the mode ends there
-// (diagnostics.gaussFirstFallbacks). Under the promise a fallback is said (advance.gauss-fallback): those
-// rows' rounding is no truncation, and the carried error doesn't see it.
-// Why the form: the absolute row rounds at ε_mach of a box's charge. At steps far below ε/σ the mode that
-// shifts φ̂ by δ and each level by z·δ at fixed amounts is held by ε alone, and that rounding moves it by
-// about ε_mach·Δx·ℓ/λ_D² RT (ℓ the distance to the held end), above Newton's floor on an electrolyte 1e5–1e6
-// Debye lengths long. Repairing the residual to that rounding at each step puts one rounding into every
-// step's state; carried, it stays the rounding of where it was set (test/advance-gauss-floor.test.js).
+// How it is kept (why, and what was rejected: docs/internals.md, "Step control and the error"):
+// - each step's local error is held to κ·rtol, κ = √rtol, its currents' to rtol: at κ = 1 BDF2's error at the end grows as
+//   the 2/3 power of the tolerance, and falls behind rtol. The estimate is Milne's, or two half steps' (errorEstimate).
+// - a linearized error goes along with the state, one back-substitution a step (state.carried), and judges the end.
+// - a current is read from the state by its Ramo weight, not from the step's storage difference (state-current.js).
+// - over twice its scale, the call runs again: steps capped by the current's e-folds, or at a tighter rtol.
+// - a rejected step is halved, but in an opening, where a shorter step reads worse, it grows; and Gauss's rows are stepped as
+//   their change where their rounding would show (step-equation.js).
 //
-// Adaptive stepping estimates a BDF2 step's endpoint error against a predictor through the last three
-// accepted samples (errorEstimate 'milne', the default: one Newton solve a step; its estimate, below, says
-// what it keeps and costs); a step with fewer than three accepted since the call's start (or its carried
-// chain's), a breakpoint or a jump, a BE step, and every step under errorEstimate 'halves', estimate it
-// against two half steps in the same time formula, three solves a step. The norm includes storage, potentials
-// and regular terminal currents, with scales rtol, atol (thermal units), concentrationAtol (mol/m³, on bulk
-// amounts; none by default), currentAtol (A/m²).
+// promise: false is per-step control alone: no carried error, no rerun, each current the step's own, record times read
+// between steps. A promised call can start from its state, not inherit from it.
 //
-// A rejected step is halved, except in an opening: the tries since a segment's start with no history (the
-// call's, a jump's, a breakpoint's) before a step there is accepted. There, a try that reads no better than
-// the longer one before it (its ratio not under 0.75 of that one's, a solver's rejection reading as ∞) says
-// the shorter steps aren't truncation-limited, whose error falls with h, but read the step's own rounding,
-// which grows as 1/h (the step matrix's, at femtosecond steps on a redox cell between metal leads). The
-// opening then tries 4× the longest tried, and 4× again while each is rejected on its estimate with its
-// Newton converged, up to 1/128 of the time to the next breakpoint or the call's end (startingStep's own
-// bound on a first step) and maxStep; a solver's rejection there, or the cap, ends it and the halving takes
-// up below the shortest tried. What bounds it: no step is accepted but on its own estimate, the same test as
-// any; the first step is BE, L-stable, and its half steps' estimate reads a stiff mode the step doesn't
-// resolve (h ≫ τ) at about its error, y₀·τ/h either way, so a longer step passing is not the estimate fooled.
-// Where it would be fooled is a mode that oscillates faster than the step, which BE damps unseen: charge
-// relaxation and diffusion are real modes, a reaction network's cycle is not, and a first step grown past its
-// period, inside 1/128 of the call, would miss it, but only where a shorter step had read no better, which a
-// resolved oscillation's doesn't; and the end's promise judges the carried error as ever
-// (test/advance-opening.test.js). Where no step passes, the refusal says so: the ratios that wouldn't fall,
-// what the longer ones read and what stopped them, and what to change; it keeps that account past a first
-// step taken below where the opening began, until the steps grow back past it (diagnostics.opening: { from,
-// tried, step, grown } where one grew or halved).
-//
-// Rejected trials keep the accepted history. Through a cross-section (a geometry) both floors stay intensive:
-// currentAtol times each terminal's cross-section (a contact's A at its end, a port's mean A over its
-// window), concentrationAtol times each bulk store's box (∫A dx), so a microelectrode's step is judged as the
-// planar one's.
-//
-// What rtol promises (adaptive steps; errorControl 'global', the default): at the time a call returns, not
-// per step, each quantity the norm measures within about rtol of the trajectory's:
-// - every potential (φ̂, a level, a current-held terminal's V) within (rtol + atol) RT while it has moved
-//   less than 40 RT (about 1 V at 298 K) since the promise began (at a solve's state, a cold start or a
-//   promise: false call's state), and beyond that within (rtol + atol)/40 of its largest excursion since
-//   then: a potential that runs away by tens of volts (a redox cell held past its fold) would otherwise hold
-//   every step to microvolts of a motion of volts. What that gives up: a difference between two potentials
-//   that both moved past 1 V, a barrier or a Nernst offset carried along on a multi-volt motion, is promised
-//   only to the sum of its two ends' scales. Measured, not promised, it is far closer, the differences
-//   forgetting their errors while the common mode carries them (docs/reliability.md); a device whose
-//   differences accumulate error on such a motion would miss. The start and each row's largest excursion are
-//   carried in state.carried.excursion (and by carry(), as the error is), so a chain of calls measures from
-//   the promise's start as one call does.
-//   A motion is measured against the terminals driven by a voltage, a level's against z times their V̂ (as
-//   the electrical gauge moves them: φ̂ + s, η_i + z_i·s, V̂_t + s), the least over them, and against the
-//   ground where no terminal is (excursionRefs). So which end of a device is grounded doesn't decide which
-//   potentials are loose. A held voltage is exact, so a row's absolute error is its error against each. A
-//   source behind a series R counts too, measured against its terminal's V̂: that tracks the exact source to
-//   I·R and, passing no impulse, moves with the device through a jump (measured against the source itself,
-//   the jump's instant would stay in every row's peak). A held current's floating V isn't counted, only
-//   judged as a potential: counted, it would hold the rows that ride on its run-away absolutely. A
-//   common-mode motion against every voltage-driven terminal still counts.
-//   The largest excursion is a peak hold: it only grows from the promise's start, and nothing but a new start
-//   (a solve's state, a promise: false call's, a cold start) brings it down, so a potential that ran away and
-//   came back stays loose. That is deliberate: the error the steps took while it was loose is still carried,
-//   and a scale that tightened on the way back would judge it at a tolerance it was never held to. A level of
-//   charge z moves z times as far as φ̂ in a motion against the terminals and is weighed so, its V_i (μ̄/zF)
-//   held in volts as φ̂ is; its ln c is held by its amount's own check, relative to itself, whatever z.
-// - every stored amount within rtol of itself, its level held to match: a level is an unknown and its amount
-//   a function of it, so a level held to (rtol + atol) RT holds its species' amount relative to itself, a 1
-//   nM trace's foot as tightly as the majority and a seed at 1e-30 mol/m³ as tightly as either. That is the
-//   default: no floor. concentrationAtol (mol/m³, or a map of them by bulk species name) sets one, for a
-//   trace that only stands in for zero (a species absent from one side of a junction): times each bulk
-//   store's box, an amount under that over rtol is held to it, on its amount and on its level alike, and
-//   above it to rtol of itself (CVODE's and DASSL's form, the floor intensive, so one value is one
-//   concentration on any grid). A level's tolerance is then (rtol + atol) RT or the floor over ∂S/∂η (the
-//   level change that moves the amount by the floor), whichever is larger, the tightest over the stores it
-//   moves, weighed at each step's start. What that gives up: such a trace's level, and so its μ̄ and V_i, is
-//   promised only to about floor/c RT where its concentration c is under floor/rtol (its amount within the
-//   floor, its ln c not within rtol); and a level held to the floor while its amount was small keeps the
-//   error it took there once the amount grows. advance.state-error says so and names concentrationAtol as
-//   what holds it (floored: true), not rtol. Short of that, a floor set over a seed costs steps rather than
-//   accuracy: the end's rerun steps at the tighter rtol its ratio asks. That is the floor misused, not a
-//   failure: it is for a trace that stays one.
-//   It reaches bulk amounts alone. A surface store (a port's or face's surface species, a bulk ion's adsorbed
-//   amount, a diffuse layer's excess) is mol/m², and a concentration's number read as mol/m² is a conversion
-//   length of 1 m (1 µM would be some 60 monolayers of a typical adsorbate's sites). Those stores take no
-//   floor from it; a map naming a surface species is refused. A species a map leaves out, every species under
-//   {}, and every surface store are judged as with no concentrationAtol at all. The amount check keeps a
-//   floor of its own, 1e-30 mol/m² a box, on the amount and never its level (AMOUNT_FLOOR), on each store
-//   concentrationAtol doesn't set; set, even to 0, concentrationAtol replaces it there (errorScale 'change'
-//   on a minority excess needs no floor at all). It binds the amount check where κ·rtol of an amount is under
-//   it (minority carriers near 1e-24 mol/m² a box): the amount check holds an ideal amount to κ·rtol of
-//   itself, its ζ = η − z·φ̂ held by the level's and φ̂'s checks only to the sum of their two tolerances, so
-//   under the floor those govern, up to twice as loose by that reading. (A signed amount, a capacitor's
-//   charge, is also held within the potentials' tolerance across its capacity, (rtol + atol) RT of it, as its
-//   voltage is: a charge from rest has no amount of its own to be rtol of. So is a diffuse
-//   layer's excess, 0 on an uncharged plane: its capacity is what one RT of its levels and its drop moves it by
-//   at the state judged, so it is held as tightly as the potentials it's a function of, and no tighter.)
-// - every regular terminal current within rtol of itself + currentAtol + its reported currentResolution.
-//   Where the error is over 3·(rtol·|I| + currentAtol) and over the resolution too, so that the resolution
-//   alone brings it within, it is said (advance.current-resolution): the current is good to about its error.
-//
-// How: each step's local error is held to κ·rtol, κ = √rtol (its currents' to rtol). Each held current is
-// judged at the end and at each landing of a trace by its carried error, with its reruns, and each floating V
-// the same (below). The returned state is judged at the end: its carried error, the worst φ̂, level or stored
-// amount against its scale (diagnostics.currentPromise.state: { ratio, row | store, error, scale, weight, by,
-// floored, carriedIn, own }; under errorScale 'change' the potentials alone: a stored amount's per-step rtol
-// of its change sums over the steps to rtol of its change over the run, a bound at the end of its own, and
-// the end doesn't judge it), over 2× reruns the call stepping as at a tighter rtol, as a floating V's does
-// (diagnostics.stateRerun). Where the state came in over 3× its scale, no rerun of this call removes that, so
-// its reruns judge this call's own error (state.own): E less what came in, carried on alone through each
-// step's history map with no step's defect, one more residual and back-substitution a step in such a call
-// (judged whole, what came in would hide this call's own error from its rerun and take the warning's blame).
-// Over 3× after the reruns, or carried in over 3×, the call is returned with the warning advance.state-error
-// naming the row or store and its ratio, not refused: a state can be past its promise where every current and
-// V a caller reads is within theirs (a limit cycle's phase, a trace's foot), and a chain of frames would
-// otherwise stop. So "ok" alone is not "every unknown within rtol": that is ok with no advance.state-error. A
-// landing's state (a trace's probes) isn't judged, only the end's.
-//
-// Why κ = √rtol: held to rtol itself, BDF2's state error at the end grows as the 2/3 power of the local
-// tolerance wherever errors accumulate, so it falls behind rtol as rtol falls. κ ∝ √rtol on the state check
-// (every potential and stored amount, where the accumulated part of any current's error lives) makes it
-// proportional to rtol, with steps going as rtol^(−1/2) against rtol^(−1/3) at κ = 1. The instantaneous
-// current check (estimate() under 'halves' and milneEstimate()'s charge-over-h check under 'milne') is
-// already O(h²), differentiating an O(h³) charge error by h, so holding it to plain rtol already scales steps
-// as rtol^(−1/2); κ·rtol there would force h ∝ rtol^(3/4), over-stepping current-limited runs severalfold.
-// Measured, not proved: on fifteen devices against fixed-step BDF2 references Richardson-extrapolated on a
-// doubling grid, the worst ratio over currents, voltages, potentials and amounts is within the stated factor
-// of 3 at rtol 1e-3, 1e-4 and 1e-6 (docs/reliability.md has the figures). The price, at the promise's edge: a
-// current set by a decaying mode the norm can't see (the reverse diode under a 10 Hz sine,
-// test/advance-review.test.js) comes back from its reruns near 3× its scale, where κ·rtol on the current
-// check would hold it far tighter for several times the work.
-//
-// What that covers: the error control is local. Each step's state error is held to κ·rtol (its currents' to
-// rtol, above), and that bounds the returned state's error only where the trajectory forgets its errors, a
-// flow that contracts, so an error committed early decays or at worst stays while later ones join it: a
-// decay, a relaxation to rest, a response that follows its drive. Where the flow doesn't contract, the errors
-// add up or grow, and no step's check sees it; the carried error, judged at the end, sees what it can:
-// - On a limit cycle, an oscillation that sustains itself with no drive to lock its phase, the phase error
-//   grows linearly with time, in proportion to rtol: the period is within rtol, and the state at a time
-//   drifts past the promise within some tens of periods. The state's carried error reads it, and its rerun
-//   brings the phase nearer, as the ratio says (the Brusselator at b = 3). Longer, or in a chain of calls
-//   that carries it past 3×, it is said (advance.state-error), not held.
-// - A growing mode started near its unstable steady state can be stepped over: the departure's error falls
-//   under the tolerance, the steps grow past the mode's period, and BDF2 at such steps damps a growing mode
-//   as it damps a decaying one (the Brusselator past its Hopf, started 1e-4 off, comes back to its steady
-//   state where the truth is a cycle). The carried error doesn't see it once the steps are at rest (they
-//   commit no error to carry there); it does while they damp the oscillation, and a chain of calls then
-//   reruns and follows the cycle as it grows. Where the steps followed an oscillation into the state the call
-//   ends at, a warning says so (advance.unstable-rest, from stability() there: restCheck, below); a start at
-//   the steady state itself, one so near it that the steps outgrow the period within the first cycle, or a
-//   real growing mode with no oscillation to follow, it doesn't see.
-// What a caller can do: a tighter rtol (the phase error goes as rtol); a maxStep under the period (BDF2 damps
-// an oscillation at ω by ~ω⁴h³/4 a second, so a growth σ survives where ω·h < (4σ/ω)^(1/3): h under P/18 for
-// a growth of 1% of ω, P/10 for 6%); errorEstimate 'halves', a little stricter; and stability() on a rest
-// state a call ends at, which says whether a mode grows there. The measured ratios are on contracting flows
-// only.
-//
-// promise: false (a demo's explicit choice; true by default) is per-step control at rtol (errorControl
-// 'local'; 'global' named beside it refuses): no carried error, no state reading at the start, a jump or a
-// record time, each current (the trace's and the end's) the step's ledger reading, no rerun, and no claim on
-// the error beyond each step's own. A record time inside a step is read from the step's interpolant
-// (denseRecord, below: BDF2's quadratic through the last three step ends, BE's line), not landed on, so its
-// steps are the unrecorded call's to the bit. It says so: diagnostics.promise 'off', currentError and
-// voltageError absent (not NaN), and its state carries no error (state.carried.unpromised: a promised call
-// from it starts its promise there, as from a solve's state, diagnostics.start 'unpromised'; a lost estimate
-// still refuses). Refusals are as ever: Newton's and the model's. An adaptive frame carries the controller's
-// next step separately from the last accepted step. A frame starting on a waveform knot restarts its history,
-// and a drive jump projects a new start. What its tier holds is measured in test/advance-promise-off.test.js;
-// it is worst at the first record time past a knot, where the steps restart with BE and that step's current
-// is its mean.
-//
-// A terminal current is held to more than the norm sees: each held terminal's current is read from the state
-// and returned with currentError, advance's own estimate of its error at that time; where that estimate
-// exceeds 3·(rtol·max(|I|, Z) + currentAtol + currentResolution), Z the size of the passage through zero the
-// current is in (0 outside one), advance reruns the call with steps that follow the current's e-fold time,
-// and refuses, naming the current and the estimate, if that does not bring it in. A passage: where the
-// current heads for zero as a line, not a decay (its readings at a step moving toward zero, I·İ < 0, with
-// I·Ï/İ² under 1/2, the cap's own test: 1 for an exponential decay or growth, ~0 for a line), Z is the
-// largest
-// I| since that began; through the zero (a sign change of the readings) Z holds for L/|İ_z|, the time the
-// current at its rate there takes to sweep that size L; then 0. So near a zero the promise is on the zero's
-// timing, within rtol of the passage's own time L/|İ_z|, which no step size enters (a scale from the step's
-// own change would shrink with the steps, and set κ at every crossing); a decay, a growth from zero (a
-// turn-on moves away from it) and a jump across it open no passage and keep rtol·|I|. The trace and each
-// landing say the scale they were judged against (currentScale).
-// Why: a current read while it decays through many e-folds is set by a mode the norm can't see (a reverse
-// diode just after a step recharges its depletion layer through a drop of ~1e-7 RT), and BDF2 loses z³/3 of a
-// decaying mode a step, z = h/τ, which the step control alone lets grow until, many e-folds in, the current
-// is percents off. What each part is:
-// - the reading (state-current.js): I = F·(Σ gauge·R − λ·[F; …]), λ the step's matrix's left vector at h = 0,
-//   the Shockley–Ramo weight; no storage difference over a step, so neither the Gauss rows' repaired residual
-//   nor 1/h enters. Both terminals of a two-terminal device read one current to rounding. conduction and
-//   displacement are its split (its boxes' storage and supplies, its charge); ledger the last step's
-//   storage-difference reading, {current, conduction, displacement, resolution}, which closes the charge
-//   ledger over that step exactly. A terminal whose V is an unknown reads its source (the drive's I, or
-//   (V_app − V)/R), its split its charge's rate (displacement, by its own Ramo weight) and the rest
-//   (conduction; where that weight can't be found, its supplies' rates where they are its conduction alone,
-//   else NaN, warned as advance.split-unread, never a placeholder), and also returns voltageError (volts).
-//   Where the step's matrix at h = 0 is singular, each row the trajectory solves as a rate is read as one (a
-//   conductor's node that stores nothing, a terminal's row with a conductor's folded in, a closed charge
-//   cluster's continuity: step-equation.js's reading form), and λ is that matrix's. A terminal that stores
-//   nothing (a metal's contact, a port on a conductor) has λ = 0, its current its supplies' rates, and needs
-//   no factorization; where every terminal but one is a source (a held current, a source behind R), Kirchhoff
-//   gives that one's current, minus their sum, with no state in it beyond theirs, and the reading takes it,
-//   exactly, its error theirs, whether it stores anything or not (its Ramo weight would read the carried
-//   error's inconsistent part). Where λ still can't be found (a field floating between conductors' faces,
-//   whose continuity couples the device's two ends, beside a terminal that weighs: the probe refuses it) that
-//   current is still Kirchhoff's, its split NaN (advance.split-unread), and any other is unestimated, by name
-//   (diagnostics.currentReading).
-// - currentError: the linearized error carried step by step (state.carried, through every call that passes
-//   its state on, through a jump by its projection's own map, and through carry() and a drive switched at a
-//   call, mapped as the unknowns are: carry.js). The numerical states solve the step's rows; the
-//   trajectory solves them with BDF2's defect, −c₃·h³·F̈ (BE's (h²/2)·Ḟ): one back-substitution a step with
-//   the step's own factor. Measured, not proved: within about 10% of the true error on decays, looser on an
-//   error the step's norm doesn't see. After a kink in the drive, where the step is long against a mode the
-//   kink sets relaxing, a defect taken from the rates' differences counts the relaxation BE or BDF2 damps as
-//   truncation, by orders of magnitude; so the BE step after a breakpoint carries its half steps' Richardson
-//   instead, and the first BDF2 step after it a defect whose F̈ is taken inside the step, from its halves'
-//   middle (estimateBE and its head).
-//   A current with no estimate is never passed silently: an estimate lost (a back-substitution that misses
-//   even its own bound, a jump's projection that fails from the perturbed state, a left solve for a Ramo
-//   weight that fails at a landing or the end, or a loss carried in) refuses by name under the promise; under
-//   fixed steps or 'local', or for a current that can't be read at all, a warning names each terminal and why
-//   (advance.estimate-lost, advance.current-unestimated). The carry's solve asks no row for more than the
-//   rounding its rhs is formed with, and keeps a refinement within 1e-6 of its own bound
-//   (currentPromise.carryBound).
-// - currentResolution: how far the reading moves, to first order, under an ulp of every row's gross in the
-//   last step's equation (Σ|μ_r|·ε·scale_r, Jᵀμ = ∇I), with what its Newton left. It is where the promise
-//   stops: readings of runs whose steps differ scatter within it.
-// - the rerun: above twice the scale (a margin for the estimate's own error), the call again from its start
-//   with the cap z ≤ f·√(72·ρ)/(E + 8), E the e-folds the current has changed by since the last jump, less as it grows, ρ =
-//   rtol + currentAtol/|I| its scale relative to itself (the sum of z²/3 over them stays under 3·ρ·f²),
-//   counted only where the current moves as an exponential mode (I·Ï/İ² over 0.5: on its way to a zero, or
-//   through one, its e-folds are infinite and the cap would stall at the clock's resolution), f² = (3 − the
-//   estimate carried in, in the scale's units)·(E₀ + 8)/24 at most 1; each reading it counts from has the
-//   drive's rate in it, a landing's and a jump's re-read too. An estimate carried in over 3× refuses at once:
-//   no rerun of this call removes it. Where the capped rerun leaves it over 3×, a second rerun caps every
-//   step too, at 0.9·√(1/ratio) of the capped run's largest (the end error going as h²; once more if that
-//   still misses, sized from it): an error the norm can't see that isn't one decaying mode's (a resolved
-//   axon's clamp step). Then the refusal: diagnostics.rerun says what each run cost. A state from a rerun
-//   carries the cap into the next call (state.carried.capped), which goes on down a decay, through a jump too:
-//   without it frame after frame would run over and rerun. Carried in, it holds no current whose decay is over
-//   by its next reading (a landing, the end): under currentAtol by then at its step's e-fold rate, with as many
-//   e-folds again and 8 to spare (overBy). An underflow under the cap says so, and what loosens it. The cap rests on one decaying mode's law; the estimate, not the cap, is what the promise
-//   rests on.
-// - a terminal whose V is an unknown (a held current's, a source's behind R): its V's carried error,
-//   voltageError, against (rtol + atol)·V_T, at the end and at each landing of a trace (the worst is
-//   diagnostics.currentPromise.voltage). Above twice that, the call again stepping as at rtol·g, g =
-//   0.9·2/ratio (its promise still rtol's); over 3× after it, once more by the new ratio; then the refusal,
-//   naming the terminal and the estimate (diagnostics.voltageRerun says what each run cost; a V error carried
-//   in over 3× refuses at once). Its error is no decaying mode's that the cap could follow: on an axon's
-//   upstroke (a held current, V_m growing on its own) it goes as rtol, a few times rtol·V_T, and the rerun
-//   brings it within 2×. It covers the time stepping since the start state (a solve's, a cold start's, or a
-//   promise: false call's: diagnostics.start 'unpromised'), not the grid, a start's own error, or Newton's
-//   floor in earlier steps. The rerun is adaptive steps under 'global' only: fixed steps and 'local' return
-//   the estimate and diagnostics.currentPromise (its ratio) alone. Cost: up to 3 factorizations a call (the
-//   readings at the start and the end, the last step's matrix for the resolution; a reading where no terminal
-//   stores anything needs none), a jump's projection again where an error is carried into it, and one
-//   back-substitution a step; a rerun, where a call ends inside a decay, costs a few times the call.
-//
-// errorScale says what a stored amount's error is measured against: 'amount' (the default), rtol of the
-// amount itself; 'change', rtol of its change over each step (rtol itself, not κ·rtol: summed over the steps
-// it is rtol of the amount's change over the run), the norm for a small signal on a large background, which
-// 'amount' controls only to rtol of the background (an SRH slab's minority excess). 'change' has a floor: at
-// least the step Newton's resolution of the amount, 64·levelTol of it, below which rtol buys nothing. Where
-// that floor sets a step's error, diagnostics.changeFloor counts the step: the accuracy there is the floor's,
-// not rtol's. 'change' costs several times 'amount'. With either, concentrationAtol, where set, is an
-// absolute floor on each amount and its level (above): over a minority population's own it caps the relative
-// accuracy, so set it below the concentrations that matter, and above those that only stand in for zero.
-//
-// Declare drive kinks and interior jumps in breakpoints. For narrower smooth signals supply a maxStep
-// resolving the drive. A drive function is sampled at least 32 times a call (each step at most the call's
-// span/32), so a feature between two samples can't alias; options.linearDrive says it is linear between its
-// breakpoints (the facade's waveforms, their knots the breakpoints), where no sample can miss anything, and
-// lifts that cap, as for a drive of numbers (a short frame of a paced sweep would otherwise take 32 steps
-// however smooth its drive). One BE step starts the history after an edge.
-// At a voltage jump Gauss is projected at fixed independent particle inventories before integrating. The
-// impulse is returned separately in state.impulses (C/m², positive into the device). The projection reads
-// each Gauss row it keeps as its change from the sample before (each displacement's and store's a stable
-// difference, the sample's residual carried, as the stable form above does), and the steps after it take that
-// form first (diagnostics.gaussFirst; where the form can't be had, a channel with no finite change, both stay
-// absolute). Read absolutely, the projection would repair the sample's residual, a rounding of a box's
-// charge, and so move the mode ε alone holds (φ̂ by δ, each level by z·δ, at fixed amounts) by up to
-// ε_mach·Δx·ℓ/λ_D² RT whatever the jump's size, past the promise at a tight rtol; differenced, its rounding
-// is ε of what the jump changes. That floor is what a state assembled from absolute Gauss rows is known to in
-// that mode, so a cold start's, a carry's (onto a new grid, its rows absolute: carry.js) or a solve's state
-// is the trajectory's start only to it; the promise covers the stepping from the start, not the start's own
-// error (below), and what it carries from there is continuous in it.
-// A start no step produced (a solve's state, a cold start's projection, a carry's, a caller's: a state with
-// no history) takes that form from its first step too, as a jump does, so what the steps carry from it is
-// continuous in it: its Gauss residual is a rounding of the absolute rows that assembled it, and a first step
-// on the ordinary rows would repair it, moving that mode by up to the floor above (a cell held at rest,
-// nothing driven, would move off its start, and twin starts a rounding apart would part). In the form the
-// rest is its start to the bit at every rtol. A state a step produced keeps the mode its history says
-// (above), so a chain of calls is still the one call. Where that floor wasn't binding, the form costs only
-// the differenced rows' assembly, every step's.
-//
-// options.record, { every: Δt } or { at: [t, …] } (times on the state's clock, t0 < t ≤ t1; t1 is always the
-// last), asks a trace: result.trace = { t, terminals: { name: { V, current, passed } }, total: { name: passed
-// over the call }, impulses }, at the call's start and at each time. A refused call returns the trace to
-// where it stopped.
-// Row 0 is the call's start, always: t0, the state at t0⁺, after a jump's projection where the call starts on
-// one: V the new drive's, passed[0] the jump's impulse whole, so a chain of traces draws the jump between the
-// last call's end and this row. Its current is the state's reading there (never 0; NaN where the reading
-// can't be made), with the carried error's reading as its currentError and no resolution (NaN: no step).
-// Under promise: false, a call that continues a stepped state with no jump at t0 takes it from the state
-// instead: the current the state holds, its last step's ledger reading, which is the last row of the call
-// that returned it, so joined traces agree there and a frame loop pays no factorization for a row it drops. A
-// kink in the drive at the joint is then not in row 0 (its C·ΔV̇ shows from the first step on); a start no
-// step produced (a solve's, a cold start's, a carry's) or a jump at t0 still reads it, so the jump is drawn
-// as it was. It can show roundoff amplified by a metal contact. It isn't judged as a landing: its error is
-// the state's, carried in, and a call continuing a carried-in state doesn't refuse at t0 before it steps (the
-// end and the landings are judged as ever). record.at records only its times after t0 (t0 is row 0 anyway),
-// skipping the rest. A chain of calls therefore repeats each joint's time: the last row of one call (t_k, its
-// end, its current read from the left) and the first of the next (t_k⁺, the same state where no jump is
-// there, the same reading but for a kink in the drive, whose displacement C·ΔV̇ it shows under the promise).
-// To join traces into one curve, drop each later call's row 0, or keep it where the joint jumps (its V or
-// current differs): the jump is then drawn as a vertical step, which is what happened. (A difference quotient
-// across the joint divides by zero time: that is the jump, not a sample.)
-// Each is landed on within the one call, the step that would cross it cut to end there (and one less than two
-// steps away reached in two even steps); no breakpoint: the BDF2 history and the step control carry on
-// through it, a cut step's successor the step the control had proposed. V is the drive's at a terminal held
-// at a voltage, else its unknown; current the state's reading there, refreshed at each landing with its
-// carried error (currentError) and resolution (currentResolution), as the end state's, and held to the
-// promise as the end is: the worst of the end and the landings is currentPromise's (landing: true where it is
-// a landing's), so a landing over it reruns or refuses the call (one factorization a landing, its error ∇I·E
-// there, and the step's own last factor for the resolution). Every reading a record asks (a landing's, row
-// 0's) is made on a reader of its own, never the steps': the steps read their reader's λ (Milne's charge
-// floor, the e-folds), so refreshed at record times they would follow whether the call was recorded. Beyond
-// each record time's cut, a recorded call's steps are the unrecorded call's to the bit (test/record.test.js);
-// passed the charge it has passed into the device since the call began (C/m²): each step's charge as its time
-// formula implies it, h·I under BE (the step's current is its mean) and (h·I + b·ΔQ_prev)/a under BDF2
-// (record, below), and each jump's impulse whole; a call that continues another's BDF2 history takes that
-// call's last ΔQ from state.history.charge, so passed closes over a chain of calls as over one. A time within
-// a few ulps of an interior breakpoint is that breakpoint, reported once, on its left at a jump. Exact
-// breakpoints and the call's end each keep their own reading. A positive record.every that cannot advance the
-// starting clock is refused. A breakpoint less than half a step before the end or a landing has its reading
-// judged as a landing's too, the end or landing keeping its own: the reading after it follows a sliver step,
-// whose resolution, counted in the promise's scale, is far coarser than its readings scatter, so a carried
-// error could hide in it. A step ending within 4ε·|t| of a breakpoint or the end ends on it (two
-// routes to one time part by that), or within a thousandth of the step where that is less, as late on the clock.
-//
-// The clock. Steps run on the segment's own clock, the time since its origin (t0, or the last breakpoint), which resolves them
-// wherever t stands, and a linear drive is read on it. state.time is a double, rounded; a call that stops between two of its
-// ticks (its budget's end, a condition met) returns the segment's clock beside it, state.clock, so the next call goes on as one
-// call would. What is left to t is what the caller says in it: a to, a breakpoint, a record time are as good as their doubles.
-//
-// At a held current, where the step underflows with that terminal's V running away one way without slowing
-// and solve from the last state finds no steady state, the reason says that its V diverges (a relabelling,
-// never a refusal of its own). It names a depleted contact carrier, or a species whose concentration ran
-// toward zero at the same site in the transient and the steady ramp.
-//
-// No-progress stall stop: under adaptive stepping, if a step's solver (Newton or cut balance) rejects at
-// least 80 of the last 200 attempts while advancing t by less than 1e-3 of the remaining span t1 − t0w and
-// the largest accepted dt in the window's second half is at most 2× the largest in its first half, the step
-// size is pinned below a solver ceiling; the call refuses with "stalled at t=…: steps of dt ≈ … s converge,
-// dt ≈ … s don't (…)" rather than burning maxAttempts. The thresholds sit between what passing runs show (at
-// most about 60 such rejections in a window, and then with their accepted steps growing severalfold) and a
-// pinned stall (over 100, its steps not growing).
-// When maxAttempts is exhausted after an estimated step, the refusal gives the latest trial's size,
-// acceptance, local error ratio, and the quantity with the largest ratio: a startup rejection's ratio no
-// longer describes a long transient's progress.
-//
-// A returned state includes each terminal's current (above: the state's reading, currentError,
-// currentResolution and the last step's ledger), and (state.ties, in the face list's order: ties.js
-// sharedEntries) each shared face tie's flux or displacement over that step, read from a side's balance with
-// the step's storage change, as its terminal currents are (solution() reports them as faces). It owns its
-// buffers and one previous sample at most. It is structured-cloneable and can be passed back for BDF2
-// history. No state is returned on failure. A call of no duration (by: 0 or to the state's own time)
-// initializes and qualifies the state without advancing; with a new drive it returns the state just after the
-// jump, t0⁺: the projection at fixed inventories, its impulse whole (state.impulses), its currents the
-// state's reading there (no step's ledger or resolution), status 'stepped', and history { gaussFirst: true }
-// where the jump took Gauss's stable form, so the next call's steps begin in it as the one call's would; a
-// call of no duration from a state in that form, no step behind it, hands it on too. That can surprise: "by:
-// 0" changes the state. But a jump is instantaneous, and t0⁺ is the only state a call of no duration with a
-// new V can mean; the old one, returned ok with the new V dropped, would be a silent wrong answer. A caller
-// who wants the drive changed without its impulse has no such call: the drive at t0 is the call's, and its
-// change is a jump.
-//
-// The facade checks positive by before stepping: the clock must advance, and (t0 + by) − t0 must be within
-// 0.1% of by. The cutoff guards the duration a pulse takes, not accuracy, and is rtol's equal at any rtol.
-// What rounding does to a state is set by the absolute rounding δT, not by by: just after a jump a bulk drop
-// decaying as dV·e^(−t/RC) moves φ by (dV/V_T)·δT/RC, which late on the clock can be hundreds of the
-// promise's scales whatever by is. So an accepted call's promise is at the time it reports, the represented
-// t0 + by; what 0.1% refuses is a pulse whose length is no longer the one asked (its fluence, a charge it
-// passes). Under ~500 ulps the verdict turns on the request's low bits. The refusal points at retime()
-// (api.js), which moves a state's clock near zero, its history with it, where a short duration is
-// represented. For to and record's explicit times the caller passes absolute numbers, already rounded by
-// JavaScript.
-// options.until, [{ of: 'V' | 'current', terminal, level, when }] (until.js), ends the call at the first moment a
-// condition is met, t1 otherwise: the result's stopped is { V | current: the terminal, at: the level, time,
-// timeError? }, or null. The step that meets one is taken over to end there, so the state is a step's, its history and
-// its carried error as at any end. What the watching knew goes on with the state (watched, until.js's memory()), so that
-// a chain of calls, of frames or to times of its own, stops where one call does.
-// Each interval owns its work arrays.
+// options.record, { every } or { at }: result.trace, its row 0 the state at t0⁺, its last at t1. Each time is a landing, but no
+// breakpoint: the steps are otherwise the unrecorded call's, to the bit. passed sums each step's charge as its time
+// formula has it, and each jump's impulse whole.
+// options.until (until.js): the call ends where a condition is first met.
 import { excursions } from './excursion.js';
 import { told, namedError, named, nodeWords } from './names.js';
 import { optionsProblem as unknownOption } from './options.js';
@@ -2771,7 +2375,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   const efoldsIn = efolds;
   // Read the wall clock only for a finite budget, between complete attempts.
   let budgetStop = null;
-  // No-progress stall stop (adaptive stepping; head contract): refuses when the step solver rejects
+  // No-progress stall stop (adaptive stepping): refuses when the step solver rejects
   // >= STALL_REJECTS of the last STALL_WINDOW attempts while advancing t by < STALL_PROGRESS of the
   // remaining span t1 - t0w and accepted dt fails to grow past STALL_GROWTH× between window halves.
   const STALL_WINDOW = 200, STALL_HALF = STALL_WINDOW >> 1, STALL_REJECTS = 80, STALL_PROGRESS = 1e-3, STALL_GROWTH = 2;
@@ -2859,7 +2463,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // A call of no duration (by: 0 or to the state's own time) with a new drive returns the state just after
   // the jump, t0⁺: a jump is instantaneous, and its impulse whole is the call's (the old state, returned ok
   // with the new V dropped, would be a silent wrong answer)
-  // The opening (the head, "A rejected step is halved, except in an opening"): the rejections since a
+  // The opening: the rejections since a
   // segment's start with no history (the call's, a jump's, a breakpoint's) before a step there is accepted;
   // null once one is. { from, tried: [{ h, r, problem }], growing, spent, top, bottom, cap, trigger }
   function opened() { open = fixed ? null : { from: time, tried: [], growing: false, spent: false, top: 0, bottom: Infinity, cap: 0, trigger: null }; opening = null; }
@@ -3706,7 +3310,7 @@ function attemptRun(model, state, drive, options, control, leases) {
       // the ordinary rows' rounding and can underflow at a tight rtol. And one with no step behind it whose
       // state came in in the form hands it on, so a chain of calls of no duration is still the one call. A
       // solve's state, no history, keeps none: its next call's steps begin in the form by the start's own
-      // rule, "A start no step produced")
+      // rule: a start no step produced begins in it)
       ...(dtLast === 0 && preferAnchor && (budgetStop || jumpedOnly || state?.history?.gaussFirst === true) && { history: { gaussFirst: true } }),
       ...(dtLast > 0 && { history: { step: dtLast, previous: { u: older.u, uLo: older.uLo, V: older.V, time: older.time }, ...(stepChargeValid && { charge: Float64Array.from(stepCharge) }),
         // (a budget stop or a completed per-step frame carries the proposal separately from the
