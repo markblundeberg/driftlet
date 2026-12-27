@@ -81,3 +81,23 @@ test('every page a device is written from is read whole in one call: 40 kB at mo
   assert.ok(pages.length >= 20, `${pages.length} pages judged`);
   assert.deepEqual(pages.map((f) => [f, readFileSync(join(root, f)).length]).filter(([, size]) => size > 40000), [], 'split it by subject, or cut');
 });
+
+// A source file's opening is its contract, on a screen or so: how it works goes beside the code, and why in internals.md.
+// Those over the limit have one of their own, which only comes down.
+test('a source file opens in 800 words or under, and the two long guides stay the length they are', () => {
+  const words = (text) => text.split(/\s+/).filter(Boolean).length;
+  const OVER = {
+    'impedance.js': 1850, 'operator.js': 1500, 'features.js': 1450, 'stefan.js': 1450, 'branch.js': 1450, 'conditions.js': 1400, 'readout.js': 1320,
+    'check.js': 1320, 'layout.js': 1270, 'probe.js': 1070, 'api-definition.js': 1070, 'dissipation.js': 1050, 'storage-inertia.js': 1030,
+    'stability.js': 970, 'stability-error.js': 890, 'state-current.js': 860, 'draw.js': 860, 'advance.js': 850,
+  };
+  const opening = (text) => {
+    const lines = text.split('\n'), end = lines.findIndex((l) => l.trim() && !/^\s*(\/\/|\/\*|\*)/.test(l));
+    return words(lines.slice(0, end).map((l) => l.replace(/^\s*(\/\/|\/\*+|\*\/?)/, '')).join(' '));
+  };
+  const files = readdirSync(join(root, 'src'), { recursive: true }).map(String).filter((f) => f.endsWith('.js') && f !== 'types.js');
+  const long = files.map((f) => [f, opening(readFileSync(join(root, 'src', f), 'utf8'))]).filter(([f, n]) => n > (OVER[f] ?? 800));
+  assert.deepEqual(long, [], 'move what it repeats to the one place that says it');
+  const guides = Object.entries({ 'internals.md': 28800, 'numerics.md': 12100 }).map(([f, most]) => [f, words(readFileSync(join(root, 'docs', f), 'utf8')), most]);
+  assert.deepEqual(guides.filter(([, n, most]) => n > most), [], 'cut as much as you add');
+});

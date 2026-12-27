@@ -31,6 +31,31 @@ off ([grid error](#grid-error) says why). How far a steady reading is off on its
 signed, from the solution (`check(r).gridErrors`, the warning `grid.error`); the kit's `check(r)` also solves on
 a grid twice as fine. A transient's grid is checked by running it again on a finer one.
 
+## Why these methods
+
+The choices a numerical reader may ask about. The comparisons are the standard textbook ones, from
+memory: we haven't built the alternatives and raced them, except where a number is given.
+
+- **Plain JavaScript, not WebAssembly, and no dependencies.** A page loads the source it runs, with nothing
+  to build, and a law is written in one place, where a reader can follow it. Devices are small enough to allow
+  it: a few hundred nodes, a few unknowns each. A compiled kernel might well be faster; we haven't measured by how much.
+- **Newton on every equation at once, not Gummel's alternation** (Poisson, then each carrier, in
+  turn). The alternation is cheap and slows or stalls where the equations feed on each other: high injection,
+  fast reactions, a terminal held at a current. Impedance, stability and `branch` need the whole Jacobian
+  in any case.
+- **BDF2 in time.** Gauss's law and the ties store nothing, and a double layer or a dielectric relaxes many
+  decades faster than the ions, so the formula must damp what it steps over. Crank–Nicolson doesn't, and
+  rings; backward Euler does, at first order. BDF2 is second order for one solve a step, where TR-BDF2 and the
+  implicit Runge–Kutta formulas take two or more. In return it needs a past, so each jump starts again
+  from backward Euler, and over long steps it damps a
+  growing oscillation as if it decayed (`advance` looks for one where a run comes to rest).
+- **No pivoting between blocks.** Exchanging rows across blocks would fill in the band. A pivot that fails
+  moves into the border instead, and the exact action refines what the factor got wrong
+  ([linear algebra](#linear-algebra)).
+- **The grid judged from one solution, not two.** A steady solve's own estimate says how far its grid puts each reading off, and which
+  way, for about a quarter of a short warm solve ([grid error](#grid-error)). A second solve on a finer grid costs more than the
+  first. `check(r)` does it, for when the answer matters more than the wait.
+
 ## The equations
 
 In one dimension, inside each region, every species $`i`$ present there obeys a balance, a flux

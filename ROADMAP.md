@@ -33,30 +33,17 @@ below adds to it.
   far under `grid.error`'s scale, and a page would plot it. `check(r)` catches it.
 - **Carry onto a device with a port or a region added,** from a stated start, or onto renamed
   regions by a map. Both are refused, since carry would have to invent what they hold.
-- **src ports.** A porous electrode's `area` as a profile; a window of no width, holding one node's
-  level (as an electrode it has no capacitance that isn't the mesh's); a bath under a statistics
-  model or over a graded region; links into an insertion host; per-node reaction rates as a readout.
-- **src hosts.** Several inserted species sharing sites; two phases (g ≤ −4, or an OCV table's
-  plateau: see [phase separation](#later)); a host's face toward an electrolyte region; a
-  semiconducting host, its carrier with statistics of its own; a transition state that feels a share
-  of the interaction g, where today only the vacancy does.
-- **src statistics.** Custom models (an extension, above); a warning where an ion is left out of
-  Debye–Hückel's κ, or where its single-ion split shows on ε > 0; flow, mixing and
-  Maxwell–Stefan under a model (its K in place of C in the friction, its thermodynamic factor in the
-  drive). Gaussian and exponential densities of states, for organic semiconductors. Several models
-  on one species (crowding plus activity). A graded c_ref under the lattice or Debye–Hückel.
-- **Analytic layers.** At a contact (a plate's charge needs resolved cells today, and a plate beside
-  ε = 0 is refused); of ions under a model (a lattice's has a closed charge, q² = 2εRT·ΔP, but its
-  excesses don't); a membrane's ions and SRH's carriers read and drawn across one.
-- **Adsorbates and surfaces.** Several species on one plane; charge split over two planes (partial
-  charge transfer); an inner plane on a metal's own side (surface states); a symmetry factor β in
-  the adsorption rate, which today puts the whole gap's drop on desorption (β = 0: sound
-  thermodynamics, but not the form most would write); lateral interactions between surface species.
-- **Maxwell–Stefan liquids.** ε > 0 where two species or more take room (in a charged layer the
-  pressure carries the Maxwell stress too: electrostriction); two reservoirs at two pressures,
-  viscous drag, Darcy flow; a moving boundary; a face passing every species; a pressure readout (p̃
-  is an unknown already). The mass frame needs conserved combinations with weights that aren't
-  integers.
+- **Physics that is refused by name today, and could be built when a page asks for it:**
+  - *ports:* an `area` that varies along x; a window of no width; a bath under a statistics model or over a
+    graded region; links into an insertion host; reaction rates per node as a readout;
+  - *insertion hosts:* several species sharing sites; a face toward an electrolyte region; a semiconducting host;
+  - *statistics:* custom models (an extension, above); Gaussian and exponential densities of states, for organic
+    semiconductors; crowding and activity on one species; flow, mixing and Maxwell–Stefan under a model;
+  - *analytic layers:* at a contact, or of ions under a model;
+  - *surfaces:* several species, or a split charge, on one plane; a plane on a metal's own side; a symmetry factor in
+    the adsorption rate; interactions between what is adsorbed;
+  - *Maxwell–Stefan liquids:* charged layers where two species take room; two pressures, drag, Darcy flow; a moving
+    boundary.
 - **What a device says of itself.** `describe()` with the built-in and open-circuit potentials (they
   need a solve) and n_i; each terminal against SHE in a result; a trap level given against a band
   edge (SRH takes n₁); half-reactions as vacuum anchors.

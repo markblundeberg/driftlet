@@ -194,16 +194,13 @@ test('messages the docs ports found, each saying what its user can do: \'bulk\' 
   const hot = si.edit({ T: 350, 'materials/Si': semiconductor('Si', { T: 350 }).materials.Si });
   assert.equal(hot.definition.materials.Si.T, 350);
   assert.ok(hot.solve().ok);
-  // the cold start's sentence (docs-statistics 1): "the starting amount of the amount of H+ …'s stretch"
+  // a sealed ion on a lattice, cold: refused once, in a sentence that stumbled (review-dec4a has its words); it solves, its amount kept
   const aq = aqueous(['H+', 'Cl-'], { epsr: 0 });
   aq.materials.water.statistics = [{ type: 'lattice', species: ['H+', 'Cl-'], cMax: 5000 }];
   const sealed = compile({ T: 298.15, library: [aq], regions: [{ name: 'cell', material: 'water', length: 1e-6, c0: { 'H+': 10, 'Cl-': 10 } }],
     contacts: { left: { terminal: 'Cl-', species: { 'Cl-': 'equilibrium' }, V: 0, phi: 'bulk' } } }).solve();
-  if (!sealed.ok) {
-    assert.doesNotMatch(sealed.detail, /of the amount of|'s stretch\b/);
-    // (worded in dec4a-fixes' form at the merge: the sealed amount, then why no level holds it)
-    assert.match(sealed.detail, /the amount of H\+ at x = 0 m .* is sealed in, and no level of its stretch holds its starting amount/);
-  }
+  assert.ok(sealed.ok, sealed.detail);
+  assert.ok(Math.abs(sealed.amounts[0].amount / 1e-5 - 1) < 1e-12, JSON.stringify(sealed.amounts));
   // a pinned face of two planes, planned: said without the build's words
   const twoPlanes = () => compile({ T, library: [semiconductor('Si'), semiconductor('Ge')],
     regions: [{ name: 'a', material: 'Si', length: 1e-6, donors: units.perCm3(1e17) }, { name: 'b', material: 'Ge', length: 1e-6, donors: units.perCm3(1e17) }],

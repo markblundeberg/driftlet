@@ -4,7 +4,7 @@
 // module of src/ (that module would be a second copy of driftlet beside the bundle's, its own
 // results and its own error classes: such a test reads internals and isn't a consumer's). Worker
 // threads inherit the preload, so a Node worker serving driftlet/worker runs dist/ too.
-// Used by tools/dist-test.js (npm run test:dist) and by smoke's and latency's DIST=1 (tools/serve.js).
+// Used by tools/dist-test.js (npm run test:dist) and by smoke's DIST=1 (tools/serve.js).
 import { registerHooks } from 'node:module';
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';

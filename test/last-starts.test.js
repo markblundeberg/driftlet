@@ -53,8 +53,10 @@ test('where no start at the voltage asked solves, solve() walks there from one t
   // (and from the state given, where one is: the branch it is on)
   const near = dev.solve({ V: { right: -1 } }), on = dev.solve({ from: near, V: { right: -1.8 } });
   assert.equal(on.ok, true, on.detail);
-  if (on.diagnostics.walk) assert.ok(Math.abs(on.diagnostics.walk.from.V.right + 1) < 1e-12, JSON.stringify(on.diagnostics.walk));
   assert.ok(apart(on, s) < 1e-7);
+  const past = dev.solve({ from: near, V: { right: -2.4 } });
+  assert.equal(past.ok, true, past.detail);
+  assert.ok(Math.abs(past.diagnostics.walk.from.V.right + 1) < 1e-12, JSON.stringify(past.diagnostics.walk));
 });
 
 test('a cell at open circuit solves from whichever electrode is the open one', () => {

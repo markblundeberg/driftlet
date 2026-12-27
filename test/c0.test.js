@@ -204,9 +204,10 @@ test('a junction\'s 1 nM trace between two baths: the cold solve stalled from le
   const dphi = (r) => r.phi.at(-1) - r.phi[0];
   assert.ok(Math.abs(dphi(cold) - dphi(from)) < 1e-10, `${dphi(cold)} V cold, ${dphi(from)} V staged`);
   assert.ok(Math.abs(dphi(cold) + 8.406e-3) < 1e-5, `${dphi(cold)} V`);
-  // at 1 fM (14 decades) both starts fail here: the refusal names the species and the staged route
+  // at 1 fM (14 decades) too, its trace by then nothing beside 1 nM's
   const far = junction(1e-12).solve();
-  if (!far.ok) assert.match(far.detail, /'Li' \(1\d\.\d decades\).*span that much between the holds that feed them.*Stage it: solve the device with the small concentration raised/s);
+  assert.ok(far.ok, far.detail);
+  assert.ok(Math.abs(dphi(far) - dphi(cold)) < 1e-8, `${dphi(far)} V at 1 fM, ${dphi(cold)} V at 1 nM`);
 });
 
 // 1.x's fuzzer cell (test/fixed-fixtures.js fuzzerCell): the cold start set A⁺, AG⁴⁺ and G³⁺ at their

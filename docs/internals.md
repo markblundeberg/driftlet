@@ -2015,8 +2015,8 @@ committed.
   refused as another copy's, naming the fix (api.js `fromAnotherCopy`).
 
 `npm run test:dist` runs the entries' test and the docs' and demos' tests on dist/
-(tools/dist-hook.js refuses any other module of src/). `DIST=1` serves the pages on dist/ for smoke,
-latency and shots, and `DELAY_MS` adds the round trip localhost hides. CI runs it with `--quick`,
+(tools/dist-hook.js refuses any other module of src/). `DIST=1` serves the pages on dist/ for smoke
+and shots, and `DELAY_MS` adds the round trip localhost hides. CI runs it with `--quick`,
 without the demos' tests; the release runs it whole.
 
 **The website** is the repository's files with its demos on dist/. In the repository a demo imports `../src/`, so it

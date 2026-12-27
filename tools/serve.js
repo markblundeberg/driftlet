@@ -22,7 +22,7 @@ export function findChrome() {
 // The repo (or another folder) on a free local port; resolves to the server. `pages` serves a
 // text at a path in place of a file ({ '/demos/x@1x.html': html }: another version of a page,
 // beside the files it imports).
-// Three switches from the environment, for every tool that serves (smoke, latency, shots):
+// Three switches from the environment, for every tool that serves (smoke, shots):
 //   DIST=1       the pages run on the bundle in dist/ (npm run build): a request for a public entry,
 //                /src/index.js, kit.js, plot.js, worker.js or worker-thread.js, is redirected to dist/'s
 //                (a module's imports resolve against the URL it was redirected to), and a script's
