@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Resting potential: a live cell-membrane simulation with GHK and the Na⁺/K⁺ pump · driftlet</title>
-<meta name="description" content="A cell membrane&#x27;s leaks and the Na⁺/K⁺ pump: Vm against Mullins–Noda, each ion&#x27;s driving force, and the run-down to Donnan equilibrium when the pump stops.">
+<meta name="description" content="Stop a cell&#x27;s Na⁺/K⁺ pump: what does its voltage do? Draw your guess, then run it: leaks, the pump, Vm against Mullins–Noda, and the run-down to Donnan equilibrium.">
 <meta property="og:title" content="Resting potential · driftlet">
-<meta property="og:description" content="A cell membrane&#x27;s leaks and the Na⁺/K⁺ pump: Vm against Mullins–Noda, each ion&#x27;s driving force, and the run-down to Donnan equilibrium when the pump stops.">
+<meta property="og:description" content="Stop a cell&#x27;s Na⁺/K⁺ pump: what does its voltage do? Draw your guess, then run it: leaks, the pump, Vm against Mullins–Noda, and the run-down to Donnan equilibrium.">
 <meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/cell.png">
 <meta property="og:image:width" content="1000">
 <meta property="og:image:height" content="640">
@@ -21,7 +21,52 @@
 <body>
 <main>
 <nav class="site"><a class="brand" href="./"><svg viewBox="0 0 84 74" aria-hidden="true"><path class="mark-rail" d="M4 18 C 34 18, 46 20, 58 34 S 72 54, 80 54" stroke-width="5" stroke-linecap="round"/><path class="mark-rail" d="M4 34 C 34 34, 46 36, 58 50 S 72 70, 80 70" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/><path class="mark-trail" d="M44.9 9.7 L38.9 6.1 M41.0 13.4 L32.8 8.5" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/><circle class="mark-dot" cx="52.2" cy="17.1" r="6.2"/></svg>driftlet</a><a href="./">all demos</a><a href="https://github.com/markblundeberg/driftlet">source on GitHub</a></nav>
-  <h1>A cell's resting potential: leaks, a pump, and what happens when the pump stops</h1>
+  <h1>Stop a cell's pump: what does its voltage do?</h1>
+  <p>The inside of a resting cell sits some 70 mV below the outside. Its membrane leaks, K⁺ out and Na⁺
+    in, and the Na⁺/K⁺ pump, spending ATP, puts them back.</p>
+  <p class="question" id="question"><b>The pump stops. What does the voltage do over the next eight hours?</b> Draw it on
+    the chart, from the dot, then stop the pump.</p>
+  <canvas id="ask"></canvas>
+  <div class="controls below" id="controls">
+    <button id="stop">stop the pump</button>
+    <label>playback <select id="pace">
+      <option value="300">5 min a second</option>
+      <option value="1200" selected>20 min a second</option>
+      <option value="0">as fast as it solves</option>
+    </select></label>
+    <span class="readout" id="clock"></span>
+  </div>
+  <details class="why" id="why"><summary>What happened, and why (it opens when the run ends)</summary>
+    <p id="what"></p>
+    <p><b>Why so little at first.</b> The pump does carry a charge out each cycle (3 Na⁺ for 2 K⁺), but that is
+      worth only a few millivolts: never more than V<sub>T</sub> ln(3/2), 10.8 mV, in this model. The rest
+      comes from K⁺: a resting membrane lets it out more easily than it lets Na⁺ in, and what leaves makes the
+      inside negative. That needs a cell full of K⁺, and just after the pump stops it still is.</p>
+    <p><b>Why hours.</b> <span id="hours"></span> The pump's real work is keeping the cell filled, and the voltage
+      goes as the filling does.</p>
+    <p><b>Why it doesn't end at zero.</b> The cell also holds anions too big to leave (A⁻: proteins, phosphates),
+      more of them than there are outside. The ions that can cross settle around them until none is pushed either
+      way, and that takes a small negative voltage: Donnan equilibrium, the dashed line. It's the one state
+      this cell can hold without spending anything. <span id="where"></span></p>
+    <p><b>What a real cell adds.</b> Water follows the ions in, and the cell swells (here its volume is fixed);
+      and a nerve cell's membrane has channels that open as the voltage rises, so it can run down
+      faster than this one.</p>
+    <p><button id="next">next: a tighter membrane</button> or change the cell yourself, below, and guess again.</p>
+  </details>
+  <h2>Change the cell, and look inside</h2>
+  <div class="controls below" id="sliders">
+    <label><span>P<sub>Na</sub> : P<sub>K</sub></span> <input id="rNa" type="range" min="-2.5" max="0" step="0.1" value="-1.4"><output id="rNaOut"></output></label>
+    <label>K⁺ outside <input id="Ko" type="range" min="0" max="1.3" step="0.05" value="0.7"><output id="KoOut"></output></label>
+    <label>ATP's free energy <input id="dG" type="range" min="30" max="60" step="1" value="50"><output id="dGOut"></output></label>
+    <span class="readout" id="status"></span>
+  </div>
+  <div class="grid">
+    <div class="levels wide" id="levels"></div>
+    <canvas id="vt"></canvas>
+    <canvas id="ct"></canvas>
+  </div>
+  <details class="code" id="checks"><summary></summary><pre></pre></details>
+  <h2>About this simulation</h2>
   <figure class="sketch">
     <svg viewBox="0 0 340 214" role="img" aria-label="A cell in extracellular fluid, its membrane holding the sodium–potassium pump; a red line runs from the fluid across the membrane into the cytoplasm.">
       <rect x="0" y="0" width="340" height="214" rx="6" class="k-liquid"/>
@@ -36,29 +81,6 @@
     </svg>
     <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
   </figure>
-  <p>A cell membrane leaks K⁺ out and Na⁺ in, and the Na⁺/K⁺ pump, spending ATP, puts them back. The membrane
-    potential settles where the leaks' currents cancel the pump's, against the Mullins–Noda equation. Vary
-    the K⁺ outside, how leaky the membrane is to Na⁺, and the free energy each ATP gives the pump; then stop
-    the pump and watch the cell run down, over hours, to Donnan equilibrium. (More about the model below.)</p>
-  <div class="controls" id="controls">
-    <label>K⁺ outside <input id="Ko" type="range" min="0" max="1.3" step="0.05" value="0.7"><output id="KoOut"></output></label>
-    <label>P<sub>Na</sub> : P<sub>K</sub> <input id="rNa" type="range" min="-2.5" max="0" step="0.1" value="-1.4"><output id="rNaOut"></output></label>
-    <label>ATP's free energy <input id="dG" type="range" min="30" max="60" step="1" value="50"><output id="dGOut"></output></label>
-    <label>playback <select id="pace">
-      <option value="300">5 min a second</option>
-      <option value="1200" selected>20 min a second</option>
-      <option value="0">as fast as it solves</option>
-    </select></label>
-    <button id="stop">stop the pump</button>
-    <span class="readout" id="status"></span>
-  </div>
-  <div class="grid">
-    <div class="levels wide" id="levels"></div>
-    <canvas id="vt"></canvas>
-    <canvas id="ct"></canvas>
-  </div>
-  <details class="code" id="checks"><summary></summary><pre></pre></details>
-  <h2>About this simulation</h2>
   <p>A slice through the cell: 1 µm of unstirred fluid outside, the membrane, and 3.3 µm of cytoplasm, the
     volume per membrane area of a cell 20 µm across. The fluid outside is held at a fixed composition, like
     the blood; the cytoplasm is closed, so what's in it is set by what crosses the membrane. Both solutions
@@ -83,11 +105,6 @@
     the membrane, whatever φ does; a step's sign says which way that ion leaks (cations down it, anions up), and
     its size how hard it's pushed, not how fast it goes: at the start Na⁺'s step is nine times K⁺'s and its leak
     only 1.5 times, its permeability being 25 times less.</p>
-  <p>Stopping the pump, nothing holds the gradients: Na⁺ leaks in, K⁺ out, the cell depolarizes, and
-    it slides, over hours (a cell's contents are large against what crosses), toward Donnan equilibrium,
-    where every permeant ion's step is zero and the impermeant anions alone hold a potential, the dashed line.
-    A real cell also takes in water as it goes (here the volume is fixed) and would swell; the pump is what
-    keeps it from bursting.</p>
   <p>Concentrations are typical of a mammalian neuron, P<sub>K</sub> = 10⁻⁸ m/s, and the pump's v<sub>max</sub>
     is 1.4 × 10⁻⁷ mol/(m²·s), about 840 pumps per µm² at 100 cycles a second.</p>
 </main>
@@ -96,6 +113,7 @@ import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { bath, aqueous, live, traces, check, speciesRole } from '../src/kit.js';
 import { levelChart, themeColor } from '../src/plot.js';
 import { chart, colors } from './plot.js';
+import { guess } from './guess.js';
 import { showCode, fromQuery, pauser, jumpTo, jumpPending, fitted, sliceNotation, checksPanel, isDark } from './common.js';
 
 const T = 310.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
@@ -151,9 +169,9 @@ const donnan = (o, A) => {
 };
 
 // The pump stopped: from the steady state, a transient over hours (each step's own accuracy at rtol
-// 1e-4, as an animation runs: promise: false), recorded every minute: φ at both ends, and each ion in
+// 1e-4, as an animation runs: promise: false), recorded after a second and then every minute: φ at both ends, and each ion in
 // the cytoplasm.
-const HOURS = 8, end = HOURS * 3600, minutes = Array.from({ length: HOURS * 60 }, (_, k) => 60 * (k + 1));
+const HOURS = 8, end = HOURS * 3600, minutes = [1, ...Array.from({ length: HOURS * 60 }, (_, k) => 60 * (k + 1))];
 function stopPump(p) {
   const dev = compile(cell(p)), steady = dev.solve(), stopped = dev.edit({ [`interfaces/${face}/reactions`]: [] }); // the pump stops (the cell keeps what it holds)
   const g = steady.x.length - 1, probes = [{ x: 0, quantity: 'phi' }, { x: steady.x[g], quantity: 'phi' }, ...IONS.map((s) => ({ x: steady.x[g], species: s }))];
@@ -163,10 +181,19 @@ const rundown = (run, to, budgetMs) => {
   const times = minutes.filter((t) => t > run.state.time && t <= to);
   return run.dev.advance({ from: run.state, to, budgetMs, promise: false, rtol: 1e-4, ...(times.length && { record: { times, probes: run.probes } }) });
 };
+// How long a run-down (minutes, V_m in V) takes to get halfway from what's left after its first second
+// to Donnan equilibrium: hours, or NaN where 8 aren't enough.
+const halfway = ({ t, V }, dn) => {
+  const mid = (V[1] + dn) / 2, k = V.findIndex((v, j) => j > 1 && (v - mid) * (V[1] - mid) <= 0);
+  return k < 0 ? NaN : (t[k] + ((t[k - 1] - t[k]) * (mid - V[k])) / (V[k - 1] - V[k])) / 3600;
+};
+// How long the K⁺ inside would last at the rate it leaks at rest (as fast as the pump brings it in), in hours.
+const lasts = (steady) => (read(steady).i['K+'] * 3.3e-6) / (2 * steady.interfaces[face].rates[0].rate) / 3600;
 
 // (All above runs without a page: test/demos-neuro.test.js checks this theory against the simulation.)
 
-const Ko = document.getElementById('Ko'), rNa = document.getElementById('rNa'), dG = document.getElementById('dG'), pace = document.getElementById('pace');
+const by = (id) => document.getElementById(id);
+const Ko = by('Ko'), rNa = by('rNa'), dG = by('dG'), pace = by('pace');
 for (const el of [Ko, rNa, dG, pace]) fromQuery(el);
 const params = () => ({ Ko: 10 ** +Ko.value, rNa: 10 ** +rNa.value, dG: 1000 * +dG.value });
 
@@ -178,19 +205,44 @@ function drawLevels(sol, title) {
     const y0 = s.y.find(Number.isFinite);
     s.y = s.y.map((v) => (v - y0) * 1000);
   }
-  document.getElementById('levels').innerHTML = levelChart(tr, { width: fitted(document.getElementById('levels')), height: 360, title, ylabel: 'against outside (mV)', range: [-150, 90] });
+  by('levels').innerHTML = levelChart(tr, { width: fitted(by('levels')), height: 360, title, ylabel: 'against outside (mV)', range: [-150, 90] });
 }
 
-const mV = (v) => `${(1000 * v).toFixed(1)} mV`;
+const mV = (v) => `${(1000 * v).toFixed(1)} mV`.replace('-', '−');
+const typeset = (text) => text.replace(/_(\w+)/g, '<sub>$1</sub>');
+const spell = (h) => (h < 1.995 ? `${Math.round(60 * h)} minutes` : `${h.toFixed(1)} hours`);
+
+// The reader's guess, drawn on the chart the run will be drawn on; and the last run, kept in grey.
+const Y = [-100, 20];
+const mine = guess(by('ask'), { xlim: [0, HOURS], ylim: Y, onchange: () => drawAsk() });
+let before = null, asked = false; // the run before this one; whether the first question has been put
+function ask(rest) {
+  const drawn = mine.asking && mine.drawn;
+  if (mine.asking && Math.abs(mine.at(0) - 1000 * rest) < 0.01) return; // (the same cell: the guess stays)
+  mine.ask(1000 * rest);
+  if (!asked) mine.given();
+  asked = true;
+  by('clock').textContent = drawn ? 'the cell changed: draw again, from the new dot' : '';
+  by('why').open = false;
+}
+function drawAsk() {
+  const past = before && { x: before.t.map((s) => s / 3600), y: before.V.map((v) => 1000 * v), color: 'var(--muted)', width: 1.5, label: 'the last cell' };
+  const now = run && trail(run), series = past ? [past] : [];
+  if (Number.isFinite(mine.at(0))) series.push(mine.series());
+  if (now) series.push({ x: now.t.map((s) => s / 3600), y: now.V.map((v) => 1000 * v), color: colors[6], width: 2.5, label: 'V_m' });
+  if (run?.over) series.push({ x: [0, HOURS], y: [1000 * run.dn.Vm, 1000 * run.dn.Vm], color: colors[6], dash: [6, 4], width: 1.2, label: 'Donnan' });
+  mine.over(chart(by('ask'), { xlabel: 'hours after the pump stops', ylabel: 'V_m, inside against outside (mV)', xlim: [-0.15, HOURS], ylim: Y, series }));
+}
+const trail = ({ trace: { t, probes } }) => ({ t, V: t.map((_, k) => probes[1][k] - probes[0][k]) });
 function showControls() {
   const p = params();
-  document.getElementById('KoOut').textContent = `${p.Ko.toPrecision(2)} mM`;
-  document.getElementById('rNaOut').textContent = `${p.rNa.toPrecision(2)} : 1`;
-  document.getElementById('dGOut').textContent = `${dG.value} kJ/mol`;
+  by('KoOut').textContent = `${p.Ko.toPrecision(2)} mM`;
+  by('rNaOut').textContent = `${p.rNa.toPrecision(2)} : 1`;
+  by('dGOut').textContent = `${dG.value} kJ/mol`;
 }
 // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
 function noAnswer(e) {
-  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  by('status').textContent = by('clock').textContent = `no answer at this state: ${e.message}`;
   console.error(e);
 }
 
@@ -218,10 +270,11 @@ const tryDraw = (sol) => {
 };
 function draw(sol) {
   const p = params(), { Vm, o, i } = read(sol), mn = mullinsNoda(p, o, i);
+  ask(Vm);
   const rate = sol.interfaces[face].rates[0].rate, perUm2 = rate * 6.02214076e23 * 1e-12;
   const E = Object.fromEntries(IONS.map((s) => [s, nernst(s, o, i)]));
-  document.getElementById('status').textContent =
-    `V_m ${mV(Vm)} (Mullins–Noda ${mV(mn)}) · E_K ${mV(E['K+'])}, E_Na ${mV(E['Na+'])}, E_Cl ${mV(E['Cl-'])} · inside Na⁺ ${i['Na+'].toFixed(1)}, K⁺ ${i['K+'].toFixed(1)} mM · pump ${perUm2.toFixed(0)} cycles per µm² per s`;
+  by('status').innerHTML = typeset(
+    `V_m ${mV(Vm)} (Mullins–Noda ${mV(mn)}) · E_K ${mV(E['K+'])}, E_Na ${mV(E['Na+'])}, E_Cl ${mV(E['Cl-'])} · inside Na⁺ ${i['Na+'].toFixed(1)}, K⁺ ${i['K+'].toFixed(1)} mM · pump ${perUm2.toFixed(0)} cycles per µm² per s`);
   drawLevels(sol, `species voltages across the membrane, pump running: V_m = ${mV(Vm)}`);
   drawTime();
 }
@@ -229,7 +282,7 @@ function draw(sol) {
 // The kit's checks on the steady state: each ion's ledger in each compartment (in the cytoplasm,
 // Na⁺ leaks in as fast as it's pumped out), the power the ATP brings against what's dissipated, and
 // the same cell on a grid twice as fine (run when their panel is opened).
-const checks = checksPanel(document.getElementById('checks'), check);
+const checks = checksPanel(by('checks'), check);
 function audit(sol) {
   const p = params();
   checks(sol, `the steady state at K⁺ ${p.Ko.toPrecision(2)} mM outside, Na⁺:K⁺ permeability ${p.rNa.toPrecision(2)} : 1, ATP ${dG.value} kJ/mol`);
@@ -241,8 +294,10 @@ function startRun() {
   const stopAt = jumpTo() * 60; // ?t=… minutes: straight there
   try {
     const p = params(), r = stopPump(p), { o, i } = read(r.steady);
-    run = { p, ...r, o, A: i['A-'], trace: { t: [], probes: r.probes.map(() => []) }, last: undefined };
-    document.getElementById('stop').textContent = 'restart the pump';
+    run = { p, ...r, o, dn: donnan(o, i['A-']), lasts: lasts(r.steady), trace: { t: [0], probes: atRest(r) }, last: undefined };
+    mine.close();
+    by('why').open = false;
+    by('stop').textContent = 'start again';
     if (stopAt) {
       take(rundown(run, Math.min(stopAt, end)));
       return showRun();
@@ -256,23 +311,59 @@ function startRun() {
     requestAnimationFrame(frame);
   }
 }
-// A call's minutes onto the run's trace (its row 0 is where the last call stopped, off the minutes).
+// The run's trace starts from rest; a call's minutes go onto it (its row 0 is where the last call
+// stopped, off the minutes).
+const atRest = ({ steady }) => {
+  const { i } = read(steady);
+  return [[steady.phi[0]], [steady.phi.at(-1)], ...IONS.map((s) => [i[s]])];
+};
 function take(sol) {
   if (sol.time > run.state.time && minutes.some((t) => t > run.state.time && t <= sol.time)) {
     const { t, probes } = sol.trace;
     t.forEach((tk, k) => {
-      if (k === 0 && run.trace.t.length) return;
+      if (k === 0) return;
       run.trace.t.push(tk);
       probes.forEach((pr, j) => run.trace.probes[j].push(pr[k]));
     });
   }
   run.state = sol;
 }
+// The pump back on: the run just watched stays, in grey.
 function stopRun() {
+  if (run?.trace.t.length > 30) before = { ...trail(run), dn: run.dn.Vm };
   run = null;
-  document.getElementById('stop').textContent = 'stop the pump';
+  by('stop').textContent = 'stop the pump';
+  by('clock').textContent = '';
 }
-document.getElementById('stop').addEventListener('click', () => (run ? (stopRun(), latest && tryDraw(latest)) : startRun()));
+by('stop').addEventListener('click', () => (run ? (stopRun(), latest && tryDraw(latest)) : startRun()));
+
+// The question again: of a cell that leaks less (10^−0.5, a third), or of the reader's own.
+const QUESTIONS = {
+  tighter: '<b>Now a cell a third as leaky to Na⁺, and nothing else changed. Does it last longer? Does it end somewhere else?</b> Draw it, then stop its pump.',
+  yours: '<b>The same question for the cell you’ve made: what does its voltage do once the pump stops?</b> Draw it, then stop the pump.',
+};
+by('next').addEventListener('click', () => {
+  rNa.value = +rNa.value - 0.5;
+  update();
+  rNa.dispatchEvent(new Event('change')); // (its checks)
+  by('question').innerHTML = QUESTIONS.tighter;
+  by('question').scrollIntoView({ block: 'start', behavior: 'smooth' });
+});
+for (const el of [Ko, rNa, dG]) el.addEventListener('input', () => (by('question').innerHTML = QUESTIONS.yours));
+
+// The run over: what it did, in its own numbers, against the guess.
+function tell() {
+  run.over = true;
+  const now = trail(run), hour = now.V[now.t.indexOf(3600)], half = halfway(now, run.dn.Vm), was = before && halfway(before, before.dn), yours = mine.at(1), last = now.V.at(-1);
+  const took = (h) => (Number.isFinite(h) ? spell(h) : 'more than 8 hours');
+  by('what').textContent = `In the first second the voltage went from ${mV(now.V[0])} to ${mV(now.V[1])}: that is all the pump's own current was worth. `
+    + `An hour later it was at ${mV(hour)}${Number.isFinite(yours) ? ` (you had ${mV(yours / 1000)})` : ''}, and after 8 hours at ${mV(last)}, ${Math.abs(last - run.dn.Vm) < 5e-4 ? 'where it stays' : `on its way to ${mV(run.dn.Vm)}`}. `
+    + `Getting halfway there took ${took(half)}${before ? `; the last cell, going to ${mV(before.dn)}, took ${took(was)}` : ''}.`;
+  by('hours').textContent = `At rest this cell held ${read(run.steady).i['K+'].toFixed(0)} mM of K⁺, and it leaked, against the pump, at a rate that would empty it in ${spell(run.lasts)}.`;
+  by('where').textContent = before ? 'Where it lies depends on what is trapped inside and on the fluid outside, not on how leaky the membrane is or how hard the pump worked.' : ''; // (the second question's answer)
+  by('next').disabled = +rNa.value - 0.5 < +rNa.min;
+  by('why').open = true;
+}
 
 function frame(now) {
   if (!run) return (looping = false);
@@ -292,30 +383,32 @@ function frame(now) {
 }
 // Paused by hand, or scrolled away: the run-down stops where it is, and picks up from there.
 let looping = false, more = false;
-const pause = pauser(document.getElementById('controls'), () => {
+const pause = pauser(by('controls'), () => {
   if (!run || looping || !more) return;
   run.last = undefined;
   looping = true;
   requestAnimationFrame(frame);
 });
 function showRun() {
-  const { o, A } = run, t = run.state.time;
-  const { Vm, i } = read(run.state), dn = donnan(o, A);
-  document.getElementById('status').textContent =
-    `pump stopped ${(t / 60).toFixed(0)} min ago · V_m ${mV(Vm)} · inside Na⁺ ${i['Na+'].toFixed(1)}, K⁺ ${i['K+'].toFixed(1)}, Cl⁻ ${i['Cl-'].toFixed(1)} mM · Donnan: ${mV(dn.Vm)}, Na⁺ ${dn.i['Na+'].toFixed(0)}, K⁺ ${dn.i['K+'].toFixed(1)}, Cl⁻ ${dn.i['Cl-'].toFixed(0)} mM`;
+  const { dn } = run, t = run.state.time, { Vm, i } = read(run.state);
+  by('clock').textContent = `${t < 3600 ? `${Math.round(t / 60)} min` : `${(t / 3600).toFixed(1)} h`} after the pump stopped: ${mV(Vm)}`;
+  if (t >= end && !run.over) tell();
+  by('status').innerHTML = typeset(
+    `pump stopped ${(t / 60).toFixed(0)} min ago · V_m ${mV(Vm)} · inside Na⁺ ${i['Na+'].toFixed(1)}, K⁺ ${i['K+'].toFixed(1)}, Cl⁻ ${i['Cl-'].toFixed(1)} mM · Donnan: ${mV(dn.Vm)}, Na⁺ ${dn.i['Na+'].toFixed(0)}, K⁺ ${dn.i['K+'].toFixed(1)}, Cl⁻ ${dn.i['Cl-'].toFixed(0)} mM`);
   drawLevels(run.state, `species voltages, ${(t / 60).toFixed(0)} min after the pump stopped: V_m = ${mV(Vm)}`);
   drawTime();
 }
 
 // Over time, once the pump stops: V_m and each ion's Nernst potential, and what's in the cell.
 function drawTime() {
-  const vt = document.getElementById('vt'), ct = document.getElementById('ct');
+  const vt = by('vt'), ct = by('ct');
+  drawAsk();
   if (!run) {
     chart(vt, { xlabel: 'hours after the pump stops', ylabel: 'mV', xlim: [0, HOURS], ylim: [-110, 70], series: [] });
-    chart(ct, { xlabel: 'hours after the pump stops', ylabel: 'inside (mM)', xlim: [0, HOURS], ylim: [0, 200], series: [] });
+    chart(ct, { xlabel: 'hours after the pump stops', ylabel: 'inside (mM)', xlim: [0, HOURS], ylim: [0, 225], series: [] });
     return;
   }
-  const { t, probes } = run.trace, h = t.map((s) => s / 3600), [pOut, pIn, ...cIn] = probes, o = run.o, dn = donnan(o, run.A);
+  const { t, probes } = run.trace, h = t.map((s) => s / 3600), [pOut, pIn, ...cIn] = probes, { o, dn } = run;
   const ci = Object.fromEntries(IONS.map((s, k) => [s, cIn[k]]));
   // Each ion in its colour from the level diagram.
   const dark = isDark(), sol = run.state;
@@ -332,7 +425,7 @@ function drawTime() {
     ],
   });
   chart(ct, {
-    xlabel: 'hours after the pump stops', ylabel: 'inside (mM)', xlim: [0, HOURS], ylim: [0, 200],
+    xlabel: 'hours after the pump stops', ylabel: 'inside (mM)', xlim: [0, HOURS], ylim: [0, 225],
     series: [
       { x: [], y: [], color: colors[6], dash: [6, 4], width: 1.2, label: 'Donnan' }, // (the legend's entry)
       ...IONS.map((s) => ({ x: [0, HOURS], y: [dn.i[s], dn.i[s]], color: col(s), dash: [6, 4], width: 1.2 })),
@@ -342,7 +435,7 @@ function drawTime() {
 }
 
 if (jumpPending()) dev.ready.then(startRun);
-document.getElementById('slice').textContent = sliceNotation(cell(params()), { bath: 'extracellular fluid', outside: 'fluid', closed: 'no flux (the far side)' }, (f) => (f.capacitance ? 'membrane (leaks, pump)' : undefined));
+by('slice').textContent = sliceNotation(cell(params()), { bath: 'extracellular fluid', outside: 'fluid', closed: 'no flux (the far side)' }, (f) => (f.capacitance ? 'membrane (leaks, pump)' : undefined));
 showCode();
 </script>
 </body>

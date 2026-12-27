@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root } from '../tools/repo.js';
-import { pageTheory, says } from '../tools/demo-page.js';
+import { pageTheory, runPage, says } from '../tools/demo-page.js';
 
 const demos = join(root, 'demos');
 const text = (f) => readFileSync(join(demos, f), 'utf8');
@@ -12,7 +12,7 @@ const text = (f) => readFileSync(join(demos, f), 'utf8');
 test('demos/cell.html: Mullins–Noda and Cl⁻ at Nernst at the sliders\' corners, the pump below its static head, and the run-down to Donnan, as the page says', async () => {
   const { compile } = await import('../src/index.js');
   const { check } = await import('../src/kit.js');
-  const { cell, read, nernst, mullinsNoda, donnan, stopPump, rundown, face, pump, VT } = await pageTheory(text('cell.html'), ['cell', 'read', 'nernst', 'mullinsNoda', 'donnan', 'stopPump', 'rundown', 'face', 'pump', 'VT']);
+  const { cell, read, nernst, mullinsNoda, donnan, stopPump, rundown, face, pump, VT, halfway, lasts } = await pageTheory(text('cell.html'), ['cell', 'read', 'nernst', 'mullinsNoda', 'donnan', 'stopPump', 'rundown', 'face', 'pump', 'VT', 'halfway', 'lasts']);
   const at = (Ko, rNa, dG) => ({ Ko: 10 ** Ko, rNa: 10 ** rNa, dG: 1000 * dG });
   const states = [at(0.7, -1.4, 50), at(0, -1.4, 50), at(1.3, -1.4, 50), at(0.7, -2.5, 50), at(0.7, 0, 50), at(0.7, -1.4, 30), at(0.7, -1.4, 60), at(0, 0, 30), at(1.3, -2.5, 60)];
   for (const p of states) {
@@ -41,7 +41,27 @@ test('demos/cell.html: Mullins–Noda and Cl⁻ at Nernst at the sliders\' corne
   // the kit's checks on the steady state pass: the ledgers, the power the ATP brings, the finer grid
   const rest = compile(cell(states[0])).solve(), report = check(rest);
   assert.ok(report.ok && ['balance', 'power', 'grid'].every((n) => report.items.find((it) => it.name === n)?.ok === true), report.text);
-  // the pump stopped: "it slides, over hours ... toward Donnan equilibrium", the dashed line: still 24 mV
+  // the first second: up by the pump's own current's worth, "never more than V_T ln(3/2), 10.8 mV"
+  says(text('cell.html'), 'never more than VT ln(3/2), 10.8 mV, in this model');
+  assert.ok(Math.abs(1000 * VT * Math.log(1.5) - 10.8) < 0.05);
+  const jumps = states.map((p) => {
+    const r = stopPump(p), second = read(rundown(r, 1));
+    return second.Vm - read(r.steady).Vm;
+  });
+  assert.ok(jumps.every((j) => j > 0 && j < VT * Math.log(1.5)) && Math.abs(jumps[0] - 3.95e-3) < 1e-4, `${jumps}`);
+  // the first cell and the one a third as leaky: halfway in 50 minutes and in 2.4 hours, its K⁺ enough for 67
+  // minutes and 3.2 hours at the leak it rests at, and Donnan's V_m the same
+  const [first, tight] = [states[0], { ...states[0], rNa: states[0].rNa * 10 ** -0.5 }].map((p) => {
+    const r = stopPump(p), { o, i } = read(r.steady), s = rundown(r, 8 * 3600), { t, probes } = s.trace, dn = donnan(o, i['A-']).Vm;
+    return { half: halfway({ t, V: t.map((_, k) => probes[1][k] - probes[0][k]) }, dn), lasts: lasts(r.steady), dn };
+  });
+  assert.ok(Math.abs(60 * first.half - 50.1) < 0.1 && Math.abs(tight.half - 2.4) < 0.05 && Math.abs(60 * first.lasts - 67) < 0.5 && Math.abs(tight.lasts - 3.2) < 0.05 && Math.abs(first.dn - tight.dn) < 1e-6, JSON.stringify([first, tight]));
+  // and the page says so when its run ends, beside the guess
+  const { texts, errors } = await runPage(text('cell.html'), { query: 't=480&guess=-13,-5' });
+  assert.deepEqual(errors, []);
+  assert.match(texts.what, /^In the first second the voltage went from −73\.4 mV to −69\.5 mV: .* An hour later it was at −34\.1 mV \(you had −58\.3 mV\), and after 8 hours at −10\.0 mV, where it stays\. Getting halfway there took 50 minutes\.$/);
+  assert.match(texts.hours, /held 138 mM of K⁺, .* in 67 minutes\.$/);
+  // the pump stopped: over hours, to Donnan equilibrium, the dashed line: still 24 mV
   // from it at an hour, within 0.1 mV by the chart's 8 h, and there, every permeant ion's step zero
   const run = stopPump(states[0]), { o, i: i0 } = read(run.steady), dn = donnan(o, i0['A-']);
   const hour = read((run.state = rundown(run, 3600))).Vm, eight = read((run.state = rundown(run, 8 * 3600))).Vm;

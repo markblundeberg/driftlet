@@ -26,7 +26,7 @@ const SHOTS = {
   daniell: { query: 't=154800', budget: 60000 },
   saturation: { query: 't=0.53', budget: 60000 },
   impedance: { query: 'f=1.25&phase=15', budget: 60000 },
-  cell: { query: '', budget: 60000 },
+  cell: { query: 't=130&guess=-20,-8,-3,-1,0,0,0,0,0,0,0,0,0,0,0,0', budget: 60000 },
   axon: { query: 't=74', budget: 60000 },
   propagation: { query: 't=19.9', budget: 60000 },
   myelin: { query: 't=0.3', budget: 60000 },

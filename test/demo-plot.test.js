@@ -46,3 +46,27 @@ test('chart(): data flat to roundoff of its values gets the flat axis, a unit ab
   assert.ok(flat.includes('4') && flat.includes('6'), `a unit about 5: ${flat.join(' ')}`);
   assert.notDeepEqual(draw([5, 5, 5.01]), flat);
 });
+
+test('guess(): one curve from its start to the pen, gaps joined, what lay beyond the pen gone, and none once the run starts', async () => {
+  const { guess } = await import('../demos/guess.js');
+  const on = {}, canvas = { style: {}, addEventListener: (type, f) => (on[type] = f), setPointerCapture() {}, getBoundingClientRect: () => ({ left: 10, top: 20 }), getContext: () => ({ beginPath() {}, arc() {}, fill() {}, fillText() {} }) };
+  let drawn = 0;
+  const mine = guess(canvas, { xlim: [0, 8], ylim: [-100, 20], onchange: () => drawn++, n: 8 });
+  const at = (x, y) => ({ clientX: 10 + x, clientY: 20 + y, pointerId: 1, button: 0, preventDefault() {} });
+  mine.ask(-70);
+  mine.over({ at: (X, Y) => [X, Y], to: (x, y) => [x, y] });
+  assert.ok(mine.at(0) === -70 && !mine.drawn && Number.isNaN(mine.at(1)) && canvas.style.touchAction === 'none');
+  const ys = () => mine.series().y;
+  on.pointerdown(at(2, -50)); // a tap two hours in: joined to the start
+  on.pointermove(at(4, -30));
+  on.pointerup();
+  on.pointermove(at(6, 0)); // (not down: nothing)
+  assert.deepEqual(ys(), [-70, -60, -50, -40, -30, NaN, NaN, NaN, NaN]);
+  on.pointerdown(at(3, 90)); // over what was drawn, and above the chart
+  assert.deepEqual(ys(), [-70, -60, -50, 20, NaN, NaN, NaN, NaN, NaN]);
+  on.pointermove(at(-3, -50)); // back past the start, which stays
+  assert.deepEqual(ys(), [-70, -50, ...new Array(7).fill(NaN)]);
+  mine.close();
+  on.pointerdown(at(5, 0));
+  assert.ok(drawn === 4 && ys()[1] === -50 && Number.isNaN(mine.at(5)) && canvas.style.touchAction === '');
+});

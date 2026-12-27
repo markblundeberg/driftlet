@@ -4,6 +4,7 @@
 //   series: [{ x, y, color, label, dash, width, marker }] (width 0 with marker: dots alone, in the legend too). NaN values break a line; repeated x values
 //   (doubled interface nodes) draw as vertical steps. Labels mark subscripts as driftlet/plot's
 //   do: `C_ox`, `c_{Zn²⁺}`.
+//   Returns { at(X, Y), to(x, y) }: the values at a point of the canvas and back, on linear axes.
 
 // (Its own copy of driftlet/plot's labelParts, the same in 1.x and 2.0, so that this file loads
 // neither: a page loads one driftlet, its own. test/demos.test.js holds the copy to both.)
@@ -194,6 +195,11 @@ export function chart(canvas, { series, xlabel = '', ylabel = '', xlim, ylim, lo
     ctx.fillStyle = ink;
     label(ctx, s.label, xx + 25, y + 4);
   }
+  // (for a page the reader draws on: guess.js)
+  return {
+    at: (X, Y) => [(x0 + ((X - pad.l) / (W - pad.l - pad.r)) * (x1 - x0)) / xscale, y0 + ((H - pad.b - Y) / (H - pad.t - pad.b)) * (y1 - y0)],
+    to: (x, y) => [px(x * xscale), py(y)],
+  };
 }
 
 function extent(values) {

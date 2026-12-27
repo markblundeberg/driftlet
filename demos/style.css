@@ -106,6 +106,11 @@ nav.site .brand svg { width: 30px; height: 26px; flex: none; }
 .controls label { display: flex; gap: 8px; align-items: center; }
 .controls output { font-variant-numeric: tabular-nums; min-width: 6ch; }
 input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+.controls.below { position: static; box-shadow: none; margin-top: 12px; } /* (under its chart: guess.js's pages) */
+.question { color: var(--ink); font-size: 1.05rem; }
+.why { margin: 12px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; }
+.why summary { cursor: pointer; color: var(--accent); }
+.why p { color: var(--ink); margin: 8px 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; }
 canvas { width: 100%; height: 300px; display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .readout { font-variant-numeric: tabular-nums; margin: 8px 0; }
@@ -227,6 +232,6 @@ footer.site { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--l
 .embed { scrollbar-width: none; } /* (the frame is as tall as its content once the page around it listens) */
 .embed body { padding: 0; background: transparent; }
 .embed main { max-width: none; }
-.embed :is(nav.site, h1, h2, main > p, main > ul, section > p, .sketch, .illustration, details.code, pre.recipe, footer.site):not(.readout, .embed-foot) { display: none; }
+.embed :is(nav.site, h1, h2, main > p, main > ul, section > p, .sketch, .illustration, details.code, pre.recipe, footer.site):not(.readout, .question, .embed-foot) { display: none; }
 .embed .controls { position: static; box-shadow: none; }
 .embed-foot { margin: 8px 2px 2px; max-width: none; font-size: 0.8rem; }

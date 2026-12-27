@@ -32,17 +32,18 @@ for (const page of all) {
 }
 
 // A page imports driftlet from the repo (../src/, which the static site serves beside it) and the
-// demos' own helpers, nothing else. The helpers proper, demos/helpers.js and plot.js, import
+// demos' own helpers, nothing else. The helpers proper, demos/helpers.js, plot.js and guess.js, import
 // nothing; common.js binds them to driftlet.
 test('each page imports ../src/ and the demos\' helpers only', () => {
   const imports = (code) => [...code.matchAll(/^\s*(?:import|export)\s[^;]*?from\s+'([^']+)'/gm)].map((m) => m[1]);
   for (const f of all) {
-    const wrong = imports(scriptOf(text(f))).filter((s) => !s.startsWith('../src/') && !['./common.js', './helpers.js', './plot.js'].includes(s));
+    const wrong = imports(scriptOf(text(f))).filter((s) => !s.startsWith('../src/') && !['./common.js', './helpers.js', './plot.js', './guess.js'].includes(s));
     assert.deepEqual(wrong, [], `demos/${f}`);
   }
   const helper = (f) => imports(readFileSync(join(demos, f), 'utf8'));
   assert.deepEqual(helper('helpers.js'), []);
   assert.deepEqual(helper('plot.js'), []);
+  assert.deepEqual(helper('guess.js'), []);
   assert.deepEqual(helper('common.js').filter((s) => !s.startsWith('../src/') && s !== './helpers.js'), []);
 });
 

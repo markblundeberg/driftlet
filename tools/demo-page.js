@@ -59,7 +59,8 @@ export function resolved(script, { plot, root: dir = root } = {}) {
   return script
     .replaceAll("'../src/", `'${at('src/')}`)
     .replaceAll("'./plot.js'", `'${plot ?? at('demos/plot.js')}'`)
-    .replaceAll("'./common.js'", `'${at('demos/common.js')}'`);
+    .replaceAll("'./common.js'", `'${at('demos/common.js')}'`)
+    .replaceAll("'./guess.js'", `'${at('demos/guess.js')}'`);
 }
 
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].slice(1).map((m) => [m[1], m[2] ?? '']));
@@ -304,7 +305,7 @@ export async function pageTheory(html, names) {
   const script = scriptOf(html);
   const cut = script.indexOf('// (All above runs without a page');
   if (cut < 0) throw new Error("the page's script has no '// (All above runs without a page' line to cut its page-free part at");
-  const head = resolved(script.slice(0, cut).replace(/^import .*'\.\/(plot|common)\.js';$/gm, ''));
+  const head = resolved(script.slice(0, cut).replace(/^import .*'\.\/(plot|common|guess)\.js';$/gm, ''));
   if (/document\./.test(head)) throw new Error("the page-free part of the script reads the document");
   return import(`data:text/javascript;base64,${Buffer.from(`${head}\nexport { ${names.join(', ')} };`).toString('base64')}`);
 }
