@@ -33,17 +33,11 @@
 // put the extended law's accuracy near 0.1 M and the limiting law's near 1e-3 M, from memory; a 1:1
 // salt at a = 4 Å in water reaches κa = 1 at 0.58 M, and the limiting law |ln γ| = 1 at 0.72 M.)
 // cautions reports each model's worst node past either, never refuses.
-// Not a bound on a resolved layer's non-neutrality (its unipolarity). DH is the weak-coupling limit of a unipolar fluid too: the one-component plasma's
-// excess free energy tends to −Γ^{3/2}/√3 per ion, DH's −κ³/12π with κ from the mobile ions alone
-// (from memory; the algebra by hand), so the local law's sign and size hold in a counter-ion cloud,
-// and a uniform unipolar phase (a Donnan membrane's) is its own case. What a layer adds is that the
-// composition changes across the ion's cloud. Against the one-loop self-energy of a point ion in the
+// Not a bound on a resolved layer's non-neutrality (its unipolarity). Against the one-loop self-energy of a point ion in the
 // layer's own profile (−∇²G + κ²(x)G = 4πℓ_Bδ, by a transverse Fourier transform and 1D Green's
 // functions: test/statistics-seams.test.js), the local −z²ℓ_Bκ(x)/2 stays within 11% through
 // Gouy–Chapman layers up to an 8 V_T drop, the local Debye length shrinking as the ions crowd
-// (λ_local·|∇ln I| ≤ √2 in Gouy–Chapman). A case: 100 mM NaCl at 0.25 V (wall Na⁺
-// 28.6, Cl⁻ 793 mM, unipolarity 0.93, κa 0.84, ln γ −0.41, no warning): 10.5% at the wall, 0.04 in
-// ln γ, beside MSA's +5.9% at that ionic strength (the coupling, which (i) and (ii) bound). What is
+// (λ_local·|∇ln I| ≤ √2 in Gouy–Chapman). What is
 // larger is the wall itself, which no statistics here carries: screened from one side only, a point
 // ion's DH energy at contact is 2/3 of the bulk's whether or not the wall is charged, and an image
 // charge (a metal's or a dielectric's) is larger still. A unipolarity bound would point at the wrong
@@ -71,11 +65,6 @@
 // off (𝓕_{1/2}⁻¹(1/4) − ln(1/4)); at 1 (1.x's bar) 31% and 9.0 mV, at 5 a junction's V_bi is 42.9 mV
 // off. A quarter keeps the silent error under a tenth of V_T and of c. Other species are left alone:
 // an ideal solution at c_ref is a modelling choice, not a band filling.
-// And a face's layer the grid doesn't resolve: each side of a conductor's or capacitive face whose
-// medium screens on the grid (ε > 0, charged species at its edge node), its edge cell longer than
-// the local Debye length (resolution = edgeCell/λ_D > 1, readout.js's indicator; λ_D from the edge
-// node's stored concentrations). What reads the layer carries the grid's error: a reaction current
-// at a charged face up to 0.8·resolution² in the cases measured, an axon's Hopf 5.9% off at 4.2.
 // cautions(model, u, uLo, Vhat, elapsed = ∞) → [{ code, message, where, record, node, x, severity, … }], each
 // model's or region's worst node, in the warnings' one form ({ code, message, where }, the verbs'
 // channel, names.js naming them): Debye–Hückel past its range (code 'statistics.debye-huckel':

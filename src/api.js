@@ -7,134 +7,31 @@
 // holds no state and never changes (frozen). It reads:
 //   dev.definition (a copy of the definition, its library merged), dev.terminals (names),
 //   dev.x (node positions, m), dev.gating ({ 'A|B': { k, inside, voltage } } per gated face).
-// Its verbs each take one options object and return one envelope (a result):
+// solve, advance, impedance, stability and branch each take one options object and return one envelope (a result):
 //   { kind, ok, reason?, warnings: [{ code, message, fix?, detail, where?, note? }], diagnostics, state?, start?, …readouts }
-//   solve({ from?, V?, I?, R?, light?, newtonOnly?, budgetMs?, numerics? })  state 'steady', done
-//   advance({ from?, by | to, until?, V?, I?, R?, light?, record?, rtol?, maxStep?, method?, step?, budgetMs?, promise?, numerics? })
-//                                                                  state 'stepped', done, trace with record, stopped with until
-//   impedance({ from, terminal = 'right', f | omega | rates, profiles?, numerics? })   f, omega, Z, Y, currents, points
-//                                                                  (currents: every terminal's, by name, per volt of the excited one's;
-//                                                                  profiles: true, each points[k].profile, the response inside)
-// An impedance profile is a stability mode's profile in shape (src/mode-shapes.js), so one reader
-// draws both, and sits on its point beside the point's ok and reason (a failed point has none). It is
-// per volt of the excited terminal's δV, held at a voltage or driven by a current alike (profile.terminals
-// [terminal].V is 1 + 0i): a current-driven column is divided by the δV it makes, so the profile, Y and
-// currents are one response in one unit, and per A/m² of the drive a profile is profile·Z (behind a
-// series R, per volt of the source, as Y is: the terminal's own V is then 1 − R·Y). Typed arrays
-// and plain objects only, so it posts out of a Worker. 1.x's r.profiles[k] throws its rename. The solver's
-// raw hook, numerics.response (views of its work arrays, in slots no result names), is refused by name.
-//   stability({ from, modes?, shifts?, contour?, numerics? })       verdict, modes [{ re, im, error, profile, left }], window
-//                                                                  (each mode's shapes in the result's readouts: src/mode-shapes.js)
-//   branch({ from, terminal = 'right', to, stability = true, budgetMs?, numerics? })  points (each with its state), events, end, done,
-//                                                                  state (its last point's, so from: br is where it ended)
+// types.js types the options and the fields, and docs/running.md, docs/terminals.md and docs/impedance.md
+// tell a user what each means. docs/codes.md lists the warnings' and the refusals' codes.
 //   regrid(grid) → Device (same physics); edit(patch) → Device ('/'-paths by name);
 //   carry(state) → a result whose state is the state on this device, from any device of its
 //   lineage (the compile() it came from and every regrid and edit of it or of them, either way: a
-//   parent's, a child's, a sibling's), by src's carry rules (carry.js), which match by name. A state
-//   the device returned keeps that device's model alive, so it carries as long as it is held; no device
-//   holds the models it came from. A copy of a state that shares none of its arrays (cloned, posted)
-//   keeps nothing, so only this device's own carries (a Worker's device finds its siblings among those
-//   it holds); a spread copy shares them, and carries as the state does.
-// retime(state, t) (exported beside compile) → the same state on a clock that reads t now: every time it
-// carries, its BDF2 history's and impulses' too, moved together, so the next advance continues it as on
-// the old clock; a waveform's knots and record times are the caller's to shift (the kit's shift).
+//   parent's, a child's, a sibling's), by src's carry rules (carry.js), which match by name.
 // Where a call starts: from left out is cold (the definition's own start; start: 'cold'); from: r or
 // from: r.state is exactly that state and its drive (start: 'from'); from present but undefined or
 // null throws a CallError (a ramp loop's s.state after a failure would otherwise restart cold); a
-// cold advance, which starts at the c0 written, throws a CallError where a strictly neutral region's
-// c0 isn't neutral (definition.js c0OffNeutral: the node, its charge, a balancing c0); a
 // failed result passed as from throws a ResultError with its reason; a state of another device
 // throws a CallError naming carry. A terminal the call doesn't name keeps the drive of the state it
-// starts from (cold, the definition's); naming I on a terminal held at V (or R, or V on one held at
-// I) switches its kind for the call, the state carried exactly. impedance, stability and branch
+// starts from (cold, the definition's). impedance, stability and branch
 // need from: a steady state (a solve's or a branch's), and never solve for you.
-// Terminals: 'left' is the contact at x = 0 (the first region's outer end), 'right' the one at the last
-// region's far end, then each port by its name. A terminal's V is its metal's electrons' level (a bath's:
-// its reference electrode's reading; reference 'phi': the bath's φ), in volts on one scale for every
-// terminal, so right.V − left.V is what a voltmeter between the two wires reads; its current is into
-// the device (a diode with its p side on the right is forward biased at right.V > left.V, its current
-// into the right terminal positive). A terminal nothing passes (a sealed end, a port of neutral species)
-// takes no drive, Z or branch; nor does the only terminal anything passes beside sealed ends (its
-// current 0 by charge conservation, its V a gauge), which holds V = 0. Warnings carry a code to filter on: 'grid.error' (a solve's
-// current, voltage, supply or reaction off by over 1% on its grid, by how much and which way: grid-voice.js), 'grid.debye' (a layer the grid
-// doesn't resolve past its kind's measured 1% error), 'grid.depleted' (a neutral salt running out inside a cell, what flows there too large, by how much),
-// 'grid.salt-end' (a sealed salt under current, the voltage too small as an end empties), 'grid.drift' (a varying flux drifting through cells
-// longer than kT/(qE): conditions.js), 'grid.front' (in a transient, a front still inside a contact's or a reacting face's
-// first cell, its flux unresolved: conditions.js), 'cold.sealed', 'statistics.debye-huckel',
-// 'statistics.degenerate', 'statistics.concentrated' (an ideal solution's solutes past 10 mol/L at a node:
-// conditions.js), 'definition.barrier' (a pinned contact holding a carrier far inside its band), 'definition.beam-twice' (two
-// sources that look like one beam, each taking all of it), 'solve.unbounded', 'solve.slow' (a steady state that a part only
-// slow flows reach would take years to come to: how long), 'solve.frozen' (a reaction far from equilibrium that nothing balances, at a
-// rate below the solve's resolution: steady.js frozenReactions), 'advance.change-floor', 'advance.runaway' (a held current
-// past an electrode's limiting current: its exhausted species, the limit, V's rate), 'advance.unstable-rest'
-// (a call ending at a steady state a growing mode leaves, stepped over: its growth rate and period), 'branch.unlocated',
-// 'advance.budget' (a call budgetMs stopped short of to: the time reached, and a promise over 3× there),
-// 'advance.behind' (frame after frame so stopped, each asking for a new end: the share of the speed asked),
-// 'advance.state-error' (a returned state's carried error over 3× its scale after its reruns, or carried in:
-// where, its ratio, error and scale; floored where concentrationAtol held its level), 'advance.accuracy' (a current or a
-// floating V over 3× its scale by what earlier calls left, or a current by what is small beside its largest: what, its error, ratio,
-// carriedIn and largest), 'advance.gauss-fallback'
-// (steps that fell back from Gauss's first form onto the ordinary rows' rounding), 'advance.current-resolution'
-// (a current whose error is over 3·(rtol·|I| + currentAtol) and over its resolution, within the promise only
-// through the resolution its scale adds: the terminal, the error, the resolution; good to about the error),
-// 'advance.split-unread' (a source's terminal whose conduction and displacement are NaN beside its current: its
-// charge's Ramo weight not found, its conduction not its supplies' rates alone),
-// 'branch.budget' (a branch budgetMs stopped short of to: the V reached, and how to continue),
-// 'advance.settled' (a run from a steady state with nothing changed, the c0 written somewhere else),
-// 'advance.past-waveform' (a waveform that ends no later than the call's start, held at its last value),
-// 'record.face' (a probe on a face that named no region, its two sides apart: the left one read, probe its index),
-// 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
-// stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
-// 'steady.run-flat' (a closed cell's steady state, what its electrodes use gone), 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
-// covering under half its region: a profile is in device x), 'definition.left-behind' (a window, a light's end, a profile or a cross-section an edited length left in its old x: left-behind.js), 'transport.doping-mobility' (lightly doped
-// Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s), 'units.gates' (Hodgkin and Huxley's gates at rates for another temperature than the device's), 'light.silicon' (silicon's sunlight on another semiconductor),
-// 'carry.charge' (a held voltage's stored
-// charge moved by a carry, its before and after, and amounts as carry.amount's), 'carry.amount' (a conserved total the
-// carry didn't keep: amounts, each what, before and after), 'carry.c0' (a region's c0 changed, which a carried state doesn't read), 'carry.current' (a carried state's current unread) (docs/internals.md, "Messages,
-// warnings"); none where nothing is past its threshold.
-// Controls: { V: { terminal: volts }, I: { terminal: A/m² into the device }, R: { terminal: Ω·m² }, light }, light
-// the definition's times a multiple, one for every source (0.5) or { source: multiple }: 1 the definition, 0 dark
-// (held by a call that doesn't name it as a terminal's drive is; a state's controls.light has every source's,
-// and is left out where all are 1); in advance a V, I or light may be a waveform, { t, values, repeat? } (the kit's pulse, square, triangle,
-// ramp), on the state's clock, its knots the step control's breakpoints. Options that collide are
-// named apart: the call's accuracy knobs at the top (advance's rtol, maxStep, method, step), solver
-// internals under numerics, checked by name.
-// budgetMs (solve and advance; ms ≥ 0, Infinity or none for no budget, the clock then never read):
-// advance checks a finite budget between attempts. A spent frame returns ok: true, done: false,
-// its state and trace, and warning 'advance.budget'. The clock stays put when no attempt was
-// accepted, and the next trial is carried by the state. Resume with advance({ from: r, to, budgetMs }).
-// Stopped among steps the clock can't tell apart, the state carries the run's own (advance.js, its head). solve's first Newton round
-// is whole, and a budget spent after it returns ok:
-// false, done: false, its detail "budget spent, not refused" and no state (a solve's work before it
-// converges is no state). branch stops between steps, at a point a continuation can start from (its
-// stability mark decided, certified at fixed drive): ok: true, done: false, its points so far, the
-// warning 'branch.budget'; its last point's state carries the trace's own (tangent, step, the start's
-// drive), so branch({ from: br, terminal, to, budgetMs }) along the same terminal to the same to
-// continues it, and a chain retraces the straight call's points. A result's done is true for every ok
-// result a budget didn't stop.
-// record: { every | times, probes? }: probes ({ x, species, quantity: 'c' | 'mu' | 'V', region? },
-// { x, quantity: 'phi' }, { interface: 'A|B', flux | gate }: probes.js) read at each time landed on,
-// trace.probes[j][k], through the same readout as the result's, each checked by name before a step.
-// A positive by that cannot advance the clock or rounds by more than 0.1% is refused with its duration,
-// clock resolution and remedy, retime (advance.js): the cutoff guards a pulse's length, not accuracy,
-// and the promise for an accepted call is at its reported time.
 // A wrong call (an unknown option, the wrong type, from undefined, a foreign state, a 1.x spelling)
 // throws a CallError naming the fix; a call that runs and can't answer returns ok: false with its
-// reason. Every result names the device's species, species: [{ name, z }] in the definition's order
-// (1.x's r.species; plain data). A result's readouts are lazy (one solution() on first read): x, phi, mu, c, V, Vstd, muStd,
-// flux (each species' along x, per segment), time, terminals[name] = { V, current, charge, supply },
-// interfaces['A|B'] = { flux: { species }, displacement, gates, planes, adsorbates, rates, made,
-// oneWay, diffuse, V, dipole, sheetCharge (a pinned or capacitive face's), and on a conductor face with a surface theta { species } and bare } (V
-// and dipole throw why where the face has none: readout.js
-// faceReadouts), ports[name], bulkReactions, light[name] = { rate, total, multiple, and a beam's absorbed and transmitted }, amounts (what the device
-// conserves: [{ label, amount, closed }]), electrolytes, mixtures, and the indicators (electrodes['A|B'],
-// resolution, layers, neutralBulk, gridLayers). On a failed result each
+// reason. A result's done is true for every ok result a budget didn't stop.
+// A result's readouts are lazy (one solution() on first read). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read; those
 // getters are not enumerable, so a failed result logs, spreads and posts. A partial result keeps
 // what it has (advance its trace to where it stopped, stability its verdict 'undecided' and verified
 // modes, branch its points). 1.x's readouts (r.current, r.converged, r.terminalVoltage, r.contacts,
 // and every other field of a 1.x solution 2.0 names otherwise or lacks: RETIRED_READS) throw their
-// rename, and an advance that recorded nothing throws its trace's. Every message is in the
+// rename. Every message is in the
 // definition's names (names.js) and the public API's spelling (api-definition.js respell).
 // Device (1.x's entry point) is a stub that throws its rename; so are DeviceError and
 // SolverError, made or asked of an error (instanceof).

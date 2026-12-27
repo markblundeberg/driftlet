@@ -1954,8 +1954,7 @@ lineage.test.js, law-versions.test.js.
 
 `src/api.js` is the public API, `src/index.js` its entry (with 1.x's retired exports as stubs that
 throw their 2.x form) and `src/kit.js` its kit; `src/api-definition.js` translates the definition.
-Each states its contract at its head: the options, the envelope, the translation key by key. What
-holds across them:
+Each states its contract at its head. What holds across them:
 
 - **A device is frozen and holds no state;** a result's readouts are lazy (one `solution()` on first
   read) and keyed by name.
@@ -1987,7 +1986,7 @@ holds across them:
   (`state.branch`). **Rejected: a fresh trace from the last point:** past a fold it sets off back
   along its leg.
 
-**Not built, refused by name:** `until`; `record: 'steps'`;
+**Not built, refused by name:** `record: 'steps'`;
 extensions (`compile(def, { extensions })`).
 
 Tests: api-facade.test.js, api-definition.test.js, api-examples.test.js, api-review.test.js,

@@ -7,9 +7,7 @@
 // Behind a resistance two voltages differ: `to`, coverage.step, dVds and dIdV are in the source's
 // volts (the drive), and a point's or an event's V is the device's; each point and event then also
 // carries `source`, the source's voltage (V + I·R). A driven terminal's current is its source's
-// (I, or (V_source − V)/R) and the other terminal's minus it (readout.js). Its row is read at a cut
-// in the bordered system, as steady's is (terminal-cuts.js; the cut chosen at the first plan): from
-// its contact box a reverse diode's tangent didn't solve.
+// (I, or (V_source − V)/R) and the other terminal's minus it (readout.js).
 //
 // branch(model, state, { terminal = 'right', to, ...options })
 //   → { ok, reason?, terminal, points, events, end, diagnostics, warnings } (warnings, { code, message,
@@ -29,14 +27,7 @@
 //   Σ_k W·τ_k·(x_k − x_k^A − σ·τ_k) + τ_p·(V̂ − V̂^A − σ·τ_p) = 0,
 // A the last point, (τ, τ_p) its unit tangent, σ the step. The metric is the RMS over the
 // potentials (every φ̂ and level, thermal units; W = 1 over their count) plus the drive in thermal
-// units: a voltage's own scale, never an absolute in the drive's units. Its operator is
-// impedance's DC pencil: every terminal's V̂ a border unknown, the stencils' drive parts in their
-// forms (so δV̂ is contracted in difference form with the levels it moves), the undriven
-// terminals pinned by their own rows, and the driven one's row the arclength condition (its
-// coefficients a stencil per potential, rebound per solve), with impedance's island border (a
-// row transformation, exact; islands found at each evaluation). The tangent is the same operator
-// with the previous tangent as the border's row: [J J_p; τᵀW] [v; v_p] = [0; 1], normalised in the
-// metric and oriented along τ (at the start, along e_p toward `to`). A fold is where its v_p
+// units: a voltage's own scale, never an absolute in the drive's units. A fold is where the tangent's v_p
 // changes sign: J on the manifold is singular there and the bordered system is not.
 //
 // Each point is certified, and says how (certified): 'fixed drive', by steady.js's newton from
@@ -47,53 +38,24 @@
 // samples: the bordered corrector's own test (every row at Newton's floor, the laws, the
 // bordered correction below stepTol, a regular system there, so the point is within about that
 // correction of the branch) and steady.js's identities against that correction (identitiesAt),
-// Kirchhoff, the cuts and a slow part (slow-cut.js) binding. Any other refusal is a refusal. The stretch and process identities
-// are reported there (inconclusive), not binding: at a fold a reaction's rate is stationary in
-// its level, so their floor (its drift and level reach) vanishes while the rate keeps a
-// second-order residue (½·r″·stepTol², 1.4e-23 of 1.4e-23 mol/(m²·s) on the switch), and the
-// fold's critical mode, at λ = 0, can't be told from a frozen one. A located fold's point is
+// Kirchhoff, the cuts and a slow part (slow-cut.js) binding. Any other refusal is a refusal. A located fold's point is
 // always 'arclength'. A point's state carries errorBound (steady.js's promise of its distance from
-// the root, which stability's error bars read): newton's where its own finish bounds it; else, at a
-// corrected point, the corrector's, 2·stepTol (its last correction below stepTol on the bordered
-// system that carries the islands' rows, regular there, read to first order: the corrector's
-// contraction is not judged, as solve's is); at the start, the start's own; and at a landing (newton
-// from a guess between two points) newton's refined by steady.js's bounded(), as solve's results are.
+// the root, which stability's error bars read; certify, below).
 // Each point carries the terminals' V and current (A/m², positive into the
 // device), dV/ds and dI/ds along the tangent (dI from the readback stencils with their drive
 // parts), dI/dV = (dI/ds)/(dV/ds) (A/(V·m²): at a held voltage the DC admittance, impedance's
 // Y(0)), its stability mark and, with states, its state.
 //
-// A step from A: |ΔV| is held to the ceiling `step` (default a twentieth of the span, AUTO's
-// DSMAX; diagnostics.step) before it is taken. It is accepted only if: the corrector converges
-// (Newton's own test, the correction below stepTol in every potential and V̂, within maxCorrector
-// iterations) and the point is certified; the corrector moved no potential (nor V̂) more than
-// maxCorrection thermal units from the predictor, and its miss, in the metric, is at most maxMiss
-// times ds·|τ_B − τ_A| (a smooth arc's is about half; a narrow S stepped over misses by the gap
-// between its legs with tangents that barely turn), both measured on the corrector's own point;
-// no potential moved more than maxDelta thermal units; successive tangents agree (cos ≥ cosTurn);
-// the chord agrees with both tangents (cos ≥ cosChord); Hermite's cubic through the ends in V̂
-// along the chord doesn't turn twice where the ends' τ_p agree in sign (two folds hidden in one
-// step); and no matched complex pair's real part moved by more than 0.75 of the larger of its own
-// size, its bar and 1e-3 of its frequency (a pair that rose and fell within the step). Otherwise
-// the step halves; below minStep (relative to the span) the trace ends with the last reason. The
-// first step is an eighth of the default (min(span/16, 1)), so the controllers below have two
-// points; an easy step (≤ 6 corrector iterations, turn cos > 0.99, the corrector within a quarter
-// of maxCorrection) doubles the next. With marks, two controllers cap the next step (at most a
-// quarter of it at a time, so an estimate that falls short can't approach forever): a real mode
-// heading for zero (|λ| falling, same sign) at twice where λ², extrapolated linearly in the
-// arclength, vanishes (a fold's λ ~ √distance, so the step crosses it rather than stepping over
-// its S), and a matched pair whose Re λ heads for zero at twice where Re λ, extrapolated linearly,
-// vanishes (a Hopf point's Re λ crosses linearly: an unstable window is entered).
+// A step is accepted only if the corrector converges, the point is certified, and the guards in the trace's
+// loop pass (step's ceiling, and signs that the corrector reached another leg or that the step hid a turn
+// or a crossing). Otherwise
+// the step halves; below minStep (relative to the span) the trace ends with the last reason. With marks, two
+// controllers cap the next step, so that a fold or a Hopf point is approached and crossed, not stepped over.
 //
 // Marks (stability: true, or stability()'s options; false for none). Each point's mark is
 // stability()'s result at its state, summarised: real and pairs, the counts of real modes and of
-// modes in complex pairs with Re λ above kBar times their whole uncertainty (iteration + entries +
-// the state's tolerance: near a fold the last two dominate), growing their sum; or null
-// (undecided, reason kept; a count decided while stability()'s verdict stays 'undecided' keeps that
-// verdict's reason) where a returned mode lies within kBar bars of zero, every returned
-// mode grows, any shift's disk carries a reason (a shift that failed: at a fold the shift at 0
-// fails on the zero mode, and the modes left can be every other one), stability's own count has
-// growing modes the list doesn't, or stability refuses.
+// modes in complex pairs with Re λ above kBar times their whole uncertainty, growing their sum; or null
+// (undecided, reason kept: mark(), below).
 // Events in a step, each located on the arc from A (Illinois' false position, each sample a point
 // by the same corrector):
 //   - fold: τ_p changes sign; located to |τ_p| ≤ locateTol (a bracket of 1e-12 of the step at
@@ -104,11 +66,7 @@
 //     its bars at the two ends; located to |Re λ| within its bar; omega its Im λ (rad/s) there,
 //     direction +1 if it grows past it;
 //   - mismatch: between two decided marks the growing modes changed by other than the folds'
-//     directions (a fold of unknown direction ±1, by parity) and the Hopf points' 2·direction. Real
-//     modes and pairs are counted apart, and two growing reals that meet and leave the axis as a
-//     pair (or a pair that splits on it) trade two between the counts at no event, their sum kept:
-//     accepted where every fold's direction is known and the sum's change is the events' exactly
-//     (folds of unknown direction, credited by parity, never explain a pair). Before it is reported the
+//     directions (a fold of unknown direction ±1, by parity) and the Hopf points' 2·direction. (accounted(), at the end, has the rules.) Before it is reported the
 //     trace returns to the last decided point and retakes the stretch with a quarter of the step,
 //     up to maxRefine times. A mismatch makes ok false, with it as the reason;
 //   - end: why the trace stopped.
@@ -135,25 +93,9 @@
 //   - a pair or mode the marks never list (stability returns its leading modes only), and a
 //     symmetry-breaking branch point (it changes a count with no event: a mismatch, unlocated).
 //
-// Options: terminal, to; maxSteps (null: max(400, 3·span/step), so a finer step can finish),
-// step (null: a twentieth of |to − V_start|, V), foldTau (0.1), maxDelta
-// (8 thermal units), maxCorrection (0.5 thermal units), maxMiss (2), initialStep (metric units;
-// default min(span/16, 1)/8), minStep (1e-9 of max(1, span)), cosTurn (0.9), cosChord (0.85),
-// maxCorrector (12), maxRefine (6), kBar (10), stability (true), states (true), islands (true),
-// islandRatio (1e-8), rtol, atolRT, lawTol, stepTol (Newton's: 1e-11, 1e-13, 1e-12, 1e-8),
-// locateTol (1e-10), maxLocate (60); trace (a hook on each refused trial); budgetMs (a wall-time budget,
-// ms; none or Infinity: the clock never read).
-//
-// budgetMs: checked between steps, once the call has taken one, at a point a continuation can start
-// from (its mark decided, so the accounting never retakes a stretch behind it, and certified at fixed
-// drive, as a start is). Spent there, the trace ends ok, diagnostics.budget, the warning branch.budget
-// ("budget spent, not refused", naming how to go on), and the last point's state carries the trace's
-// own, state.branch { terminal, to, p0 (the trace's starting drive), ds, tauScale, sinceFold, tau, tauP,
-// foldAhead, mark, count }. A call from that state along the same terminal to the same to continues the
-// trace: its start that state as it was (certified again, not replaced by Newton's polish), its tangent,
-// mark and step the carried ones, its span and landings the first call's, maxSteps counting the points
-// before it. Any other call from it is a new trace. A chain of one-step calls retraces the straight
-// trace's points and events, to rounding (test/branch-budget.test.js).
+// A budgetMs spent ends the trace ok, at a point a continuation can start from, whose state carries the
+// trace's own (state.branch). A call from that state along the same terminal to the same to continues the
+// trace; any other call from it is a new one.
 //
 // Cost per point: a few corrector iterations (one real factor and solve each), a fixed-drive
 // Newton (usually one iteration), one tangent factor and solve, and one stability() call (about
@@ -181,6 +123,9 @@ import { powi } from './pow.js';
 import { fig } from './plain-words.js';
 
 const EPS = Number.EPSILON;
+// (step in V, null a twentieth of |to − V_start|; maxSteps null max(400, 3·span/step), so a finer step can
+// finish; maxDelta and maxCorrection in thermal units; initialStep in the metric's, null min(span/16, 1)/8;
+// minStep of max(1, span))
 const OPTIONS = {
   terminal: 'right', maxSteps: null, step: null, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, foldTau: 0.1, initialStep: null, minStep: 1e-9,
   cosTurn: 0.9, cosChord: 0.85, maxCorrector: 12, maxRefine: 6, kBar: 10,
@@ -309,7 +254,8 @@ function branchRun(model, state, options = {}) {
   const lawCoefs = new Float64Array(laws.reduce((s, law) => s + law.terms.reduce((q, { store }) => q + store.inputs.length, 0), 0));
   const plans = new Map();
   // (a current- or resistance-driven terminal's row read at a cut, as steady's: terminal-cuts.js;
-  // its cut chosen at the first plan, from the start's state)
+  // its cut chosen at the first plan, from the start's state: from its contact box a reverse diode's
+  // tangent didn't solve)
   const cutTerminals = terminalCuts(model, replaced), readCut = cutReader(model);
   let cutAt = null;
   function planFor(islands) {

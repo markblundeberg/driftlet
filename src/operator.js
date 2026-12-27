@@ -41,14 +41,10 @@
 //   exchanges its slot into the border; a later exchange that does not gain a digit is not made,
 //   unless the factor would otherwise be refused. A Schur complement losing 15 digits first moves
 //   the slot W = A⁻¹B amplifies most into the border. A block that cannot be factored at all is
-//   refused with a thrown, labelled error. Otherwise digits never refuse on their own: they miss
-//   singular operators (rounding accumulates across blocks: a floating chain of 2,000 nodes ends
-//   on a noise pivot 1e-15 of its own terms) and flag regular ones (a weakly held level at 15.4
-//   digits, which refines). With probe (true, the default) the factor instead refines one fixed
+//   refused with a thrown, labelled error. Otherwise digits never refuse on their own. With probe (true, the default) the factor instead refines one fixed
 //   generic right-hand side, scaled to each row's coefficients, which a singular operator cannot
-//   satisfy, where a consistent one would come back with an arbitrary null component. If that stalls (a regular one that refines slowly is
-//   no reason to refuse: 14 digits lost, its backward error still falling), the same slot moves into
-//   the border (the split may only grow: a clean pivot of 1e-60 beside unit border terms), and
+//   satisfy, where a consistent one would come back with an arbitrary null component. If that stalls, the same slot moves into
+//   the border, and
 //   with the budget spent the factor is refused, singular to working precision. The probe costs two
 //   substitutions and an action. probe: 'report' probes and records the answer without refusing
 //   (diagnostics.probed 'passed' or 'failed'): for a caller whose own forcing and checks decide,

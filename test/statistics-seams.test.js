@@ -283,7 +283,8 @@ function selfEnergy(kappa2, x0, { X = 40, h = 4e-3, K = 60 } = {}) {
 test('Debye–Hückel in a resolved double layer: no bound on its unipolarity (Neon §5.2); against the one-loop self-energy in the layer\'s own profile the local law is within 11% at the wall, and the existing bounds catch the crowded wall', () => {
   // (the review's cell: 100 mM NaCl (its activity; 133.7 mM under DH), ε 78.3, a = 4 Å, a capacitive wall
   // at 0.25 V. The wall is 93% Cl⁻ (Na⁺ 28.6, Cl⁻ 793 mM), κa 0.84, ln γ −0.41: no warning, rightly: DH
-  // is the weak-coupling limit of a unipolar fluid too (the one-component plasma's, conditions.js), and
+  // is the weak-coupling limit of a unipolar fluid too (the one-component plasma's excess
+  // free energy tends to −Γ^{3/2}/√3 per ion, DH's −κ³/12π with κ from the mobile ions alone: from memory, the algebra by hand), and
   // what the layer adds, the composition changing across the ion's cloud, moves a point ion's energy by
   // 10.5% (0.04 in ln γ) at the wall and 0.4% one node in (0.265 nm), against the one-loop self-energy on
   // the device's own ionic-strength profile (selfEnergy above, mirrored: the wall's own one-sided

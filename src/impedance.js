@@ -30,9 +30,7 @@
 // levels' values and the plates' voltages, never through a multiplier. Each terminal's δV̂ is a
 // border unknown of the pencil, pinned by its own row (1 at the driven terminal, 0 elsewhere), so
 // that a stencil's drive part stays in its form: coef·(δη_1 − z·δV̂) is contracted as one
-// compensated difference (a forcing column moved to the right-hand side would sum a majority
-// conductance's terms in doubles and round away what passes: 3e-7 of a diode's current at 0.3 V,
-// its balance rows "satisfied" to 1e-32 of the rounded forcing). Each conserved combination
+// compensated difference. Each conserved combination
 // w of the drive's facts takes a balance row of its support, as in the steady solve, written as
 // its amount's change: wᵀM·δx = −wᵀ∂S/∂V̂·δV̂ (zero for a closed stretch's amount). That is the
 // same answer at every ω > 0, exactly: wᵀJ = 0 and wᵀ∂F/∂V̂ = 0 hold identically (the
@@ -74,9 +72,7 @@
 // and iω·F·z·δn of a store whose balance and Gauss rows sit on either side: a conductor's surface charge):
 // Σ_i z_i·(each balance row) + iω·(Gauss row) is zero at every node. So the left terminal's
 // current is read at its readback, at minus the right one's, and at each cut, each from the same
-// channel slopes. A reading's terms carry the operator's own coefficients (a slope times small
-// integers: exact), its conduction and its iω parts summed apart, compensated, and multiplied by
-// ω and F/V_T once at the end, so it is exactly the functional the rows hold to. Its round-off is
+// channel slopes. A reading's round-off is
 // the same functional applied term by term in absolute value to the solve's last correction
 // (operator.js: the correction at the returned iterate, its error estimate component by
 // component), plus its rounding: an estimate, not a bound. The reading of least round-off is
@@ -85,34 +81,11 @@
 // alone, or, where that is under its rounding and only one other passes anything, at that one's. (Every reading is a functional of one δx with one set of slopes, so the agreement sees an
 // error in one family, not one they share.)
 //
-// The solve refines a (hi, lo) pair against the operator's exact action, each row to its own floor
-// (atol): what the pair can resolve, 64ε² of the row's sensitivity to the potentials per unit drive
-// (Σ|J| + ω·Σ|M| on its level and φ̂ columns, from the pencil's own stencils; a law's from its
-// coefficients; an island's pin likewise), since a row whose terms all vanish at the solution can't
-// pass a relative test on rounding dust (at DC an equilibrium shifts as a whole, every flux term
-// zero); a terminal's pin's floor is ε of a thermal volt.
-//
-// Only voltages drive here. A chemical drive (a reservoir's μ holding a species at a contact)
-// would enter the same way: its hold's level reading a μ control as it reads V̂ now, that control a
-// pinned border unknown beside the terminals', its response the hold's supply per δμ. The slice's
-// holds read terminal voltages alone, so it isn't built.
-//
 // Each frequency is ok when its factor (probed: a singular pencil is refused, never solved) and
 // every column's solve converged, each current's round-off is within currentTol of its size, and
-// the readings agree. An exact zero is an answer at DC from a reading with no conduction terms (a
-// blocking terminal's iω·δQ: exactly 0 whatever δx, so the other readings' disagreement is δx's,
-// not the current's), and at DC for a terminal whose conduction reaches no other terminal's
-// (dcReach: its dc current charges a closed region, 0 in any state; its readings must sit within
-// ten times their round-off of 0, or it is refused as a misread structure), and at any ω from a
-// reading with no terms at all (nothing charged reaches the terminal) or from a response that is
-// exactly zero (a terminal whose voltage nothing reads); and at any ω at a terminal held at a current
-// other than the one driven (its row holds δI = 0: a reference electrode's open circuit; its readings
-// must sit within ten times their round-off of 0, as dcReach's); anywhere else it is underflow, refused.
-// At DC an entry no dc path carries, between terminals that each share their conduction with
-// another, is the field's alone (across a blocking face, a capacitor): 0 at an equilibrium but not
-// by structure, so where it is the state's rounding it is refused naming that. An ω > 0 whose product with the device's
+// the readings agree. Where an exact zero is an answer, and where it is refused, is said beside the readings, below. An ω > 0 whose product with the device's
 // smallest storage coefficient is below 2^-1022/ε (~1e-292) is refused: products there lose their
-// digits to the subnormal range (1e-315 rad/s read the salt cell's C·ω 30% off). A Z = 1/Y beyond
+// digits to the subnormal range. A Z = 1/Y beyond
 // the double range is refused too (Y is kept). Otherwise points[q] says why, and its Y, Z, currents
 // and readbacks are NaN: never a silent number. The call is then not ok, its reason the first refused
 // point's, with how many were.
@@ -147,12 +120,8 @@
 // Profiles (options.profiles, one driven terminal): each ok point carries profile, its response in
 // the result's own readouts (mode-shapes.js impedanceShapes: phi, mu, c per node, terminals,
 // interfaces, electrodes, ports, as a stability mode's profile), per volt of the driven terminal's
-// δV at that ω (a held voltage's column as solved, per δV̂ = 1 over V_T; a held current's column
-// divided by the δV it makes, so both are one response: the current reads Y per volt either way, and
-// per unit current a profile is profile·Z), or behind a resistance per volt of its source, as Y is
-// (the terminal's own δV then 1 − R·Y). Each terminal's charge where it has one: a current-held
-// terminal's from its row's storage, a voltage-held one's (its plate's) from the readback's Mq
-// stencils. A failed point has none (its reason says why).
+// δV at that ω (a held current's column divided by the δV it makes), or behind a resistance per volt of its source, as Y is.
+// A failed point has none (its reason says why).
 //
 // Hooks, for tests: options.response({ q, omega, terminal, x, xLo, correction, pins })
 // after each column's solve (x + xLo the response per unit δV̂ of that terminal: the first n
@@ -160,9 +129,7 @@
 // views of the call's own work arrays, valid only inside the hook); options.trace({ q, omega,
 // terminal, readings }) with every reading of every current, its value and round-off.
 //
-// Cost: one complex factor per frequency (probed), one refined solve per driven terminal. All
-// work arrays are made at the call's start and reused for every frequency; the operator's factor
-// storage is the plan's, reused by every bind.
+// Cost: one complex factor per frequency (probed), one refined solve per driven terminal.
 import { told, namedError } from './names.js';
 import { optionsProblem } from './options.js';
 import { atCall } from './carry.js';

@@ -5,132 +5,14 @@
 // Every function here returns plain data (JSON-able: no functions, no classes), for a definition or
 // for a call's controls, or a number or array read from data or a result, and refuses a bad
 // argument by throwing a KitError naming the fix. Nothing here solves or compiles, but check(r),
-// which solves the result's device again, and describe(def), which compiles def (below). particles(r)
-// returns a swarm (an object with methods, the one exception to plain data).
-// - units: SI from the units people type (perCm3, um, nm, eV → J/mol, mV, uAperCm2, uFperCm2,
-//   mSperCm2, molar, millimolar, cm2PerS, cm3PerS, cm6PerS) and back (toPerCm3, toUm, toNm, toEV,
-//   toMolar, toCm2PerS); 1.x's members and more.
-// - ohmic({ carriers = ['e-', 'h+'], V | I | R, phi = 'bulk' }) → a contact holding each carrier in
-//   equilibrium with a metal at the terminal's V, the terminal its electrons (or the first carrier),
-//   every offset 0 (e⁻ + h⁺ = 0 at the metal makes V_h = V_e exact), its φ law phi as given (compile
-//   reads it: 'bulk', 'uncharged', or a plate, phi: { type: 'pinned', zeroCharge: 'neutral' } where
-//   'bulk' can't hold an end: beside traps, or carriers leaving one out). The kit never picks the
-//   plate itself: it is another boundary condition (it holds the field's charge under bias, where
-//   'bulk' holds the end neutral), so compile refuses 'bulk' there and names this spelling. 1.x's
-//   ohmic(V, species) is refused, naming the options object.
-// - bath(c, { reference, V | I | R, offset, sealed, material }) → a contact holding the composition c (mol/m³
-//   by species) at its level, read by reference: a species of c ('Cl-': that ion's own electrode), a
-//   kit electrode (AgAgCl, SHE) or 'phi' (the bath's φ, where it is exact). Each species that moves in
-//   the end region is in c (a trace, 1e-6 of the rest or so, for one the bath holds none of: a
-//   reservoir holds it at ~0) or in sealed, held back by the bath (a wall to it). material: the
-//   bath's own material, a solution outside the end region (an ion exchanger's), c then in it and
-//   neutral alone, its levels set at the end through a Donnan step. compile translates it
-//   (api-definition.js). 1.x's bath(c, reference, drive) is refused.
-// - AgAgCl: AgCl + e⁻ = Ag + Cl⁻ at unit activities, Cl⁻'s level 1.13788 V above the wire's electrons
-//   at 25 °C (−μ°(AgCl)/F). Reference readers use the device's T; agAgCl(T) gives the fixed μ.
-//   SHE: 2H⁺ + 2e⁻ = H₂ at 1 bar, H⁺'s level at the wire's (μ°(H⁺) = μ°(H₂) = 0, the tables' convention), RHE the same
-//   under the name it has at a solution's own pH (a bath's SHE off 1 M H⁺ warns, api-definition.js sheCaution). Each { equation,
-//   fixed, ion, offset }: offset = V_ion − V_wire; equation and fixed (the solids' and the gas's μ) in
-//   the device's grammar, so half(SHE.equation, SHE.fixed) is the same electrode as a half-reaction,
-//   and either spreads into a zero charge's vs: { ...AgAgCl, at: { 'Cl-': 1000 } }. Read by ion and offset,
-//   a spread whose equation or fixed no longer gives its offset is refused (definition.js electrodeDisagrees).
-// - waveforms, plain { t, values, repeat? } (piecewise linear; a step two points at one time; repeat:
-//   true repeats it with period t.at(−1) − t[0]), on the state's clock: pulse({ start, width,
-//   amplitude, rise = 0, base = 0 }), square({ high, low, period, duty = 0.5 }), triangle({ from, to,
-//   period }), ramp({ from, to, duration, start = 0 }), as 1.x's. The clock is absolute, so a
-//   second advance handed the same pulse finds it in the past and a second ramp is a step to its end:
-//   shift(wave, by) is the wave moved later by by (s), or started at a result's or state's time
-//   (shift(pulse({ start: 1e-3, … }), r): 1 ms after r), the spelling for "from now"; refused where
-//   the clock there would move a segment's length by more than 1e-3 of it (advance's bound on a by).
-// - tabulate(f, { x0, x1, n = 201 }) → { x, values }: f at n evenly spaced x from x0 to x1, the
-//   table a definition takes in place of a function (c0, a grade, a fixed-charge profile).
-// - semiconductor(name, { T, material }) (src/data.js: Green's silicon, Sze's Ge and GaAs, at 300 K,
-//   stamped with the T its data are for); aqueous(names, { epsr, T, material, D }) (1.x's table at 25 °C:
-//   CRC D at infinite dilution, Wagman et al.'s μ°, c_ref 1 M; T moves D by water's viscosity, H⁺'s and
-//   OH⁻'s by their own slopes,
-//   ε by Malmberg and Maryott's fit and μ° by formation thermochemistry); metal(name, { material }) (a
-//   conductor, its carrier e⁻, 1.x's resistivities at 293 K); IONS, METALS, H2O, WATER_EPSR. Each data
-//   piece is { species: [{ name, z, cRef }], materials: { [material]: { epsr, T, species: { name: { D
-//   (m²/s), mu0 (J/mol), cRef (mol/m³) } } } } } (a piece made without a T says so, data: {
-//   T: 'device' }, and compile moves it to the device's: api-definition.js atDeviceT; a metal's material { conductor: { species, conductivity
-//   } }), for a definition's library: aqueous(['K+', 'Cl-']).materials.water.species['K+'].D.
-// - solarPhotonFlux(Eg) gives AM1.5G photons above a gap in eV (mol/(m²·s)); siliconSunlight(opts)
-//   gives five AM1.5G beams for a silicon material's light; SILICON_SUNLIGHT_POWER gives their irradiance.
-// - hodgkinHuxley({ T, g, leak, names, area }) → { gates, gating: { voltage: 'bath-to-bath' }, species }:
-//   Hodgkin and Huxley's m, h, n (their α and β at 6.3 °C, rates × 3^((T − 279.45 K)/10)), linear
-//   conductances Na⁺ 120 m³h, K⁺ 36 n⁴ and a leak 0.3 mS/cm² (g overrides, S/m²), their rates fitted
-//   in the voltage between two baths (compile translates them for the face's layers once the face
-//   names its inside: gating: { ...hh.gating, inside }). With area (m² of membrane per m³ of a port's
-//   window, 1.x's), each G times area, per volume as a port's links are, and no gating (a port takes
-//   none): { gates, species }. 1.x's inside/outside are refused, naming gating.inside.
-// - half(equation, fixed?) → { equation } or { equation, fixed } (1.x's): electrons on exactly one
-//   side, read by the device's own grammar (definition.js stoichiometry), fixed the μ (J/mol) of
-//   participants that aren't species (a solid, the solvent; e⁻ refused: its level is the device's).
-//   Spread into a face reaction with its kinetics, { ...half('Fe3+ + e- = Fe2+'), k0 }.
-// - level(r, half | electrode, { standard = false }) → an array, per node of r, of the electron
-//   voltage −μ̄_e/F at which the couple is in equilibrium with the local composition (its redox level):
-//   Σ ν μ̄ = 0 solved for μ̄_e from r.mu and fixed; with standard, each species at its reference
-//   concentration (μ° + zFφ, from r.Vstd; a neutral one's μ° from r.muStd). NaN where
-//   a participant is absent; refused, naming it, where one is at no node (an insertion host's Li⁺:
-//   the refusal writes out its own level in equilibrium with the rest, (μ_Li − μ̄_e⁻)/F, and its code),
-//   or where none holds them all together. A kit electrode ({ ion, offset }: AgAgCl, SHE) reads r.V[ion] − offset.
-//   r is a 2.0 result (its mu, V, Vstd); a participant's charge is its device's (the result knows its
-//   device), or for a copy of a result read from it (V = μ̄/(zF)), refused if its μ̄ is 0 exactly at
-//   every node (no charge shows: an equilibrium cell's ion at a wire at 0 V); the equation refused if
-//   it isn't charge-balanced. 1.x took a solution. (level.js, shared with traces.)
-// - ghkCurrent(z, inside, outside, V, T) → the GHK current at unit permeability (A/m² per m/s),
-//   outward, V = φ_in − φ_out: zF(c_in B(−u) − c_out B(u)), u = zFV/RT, finite at any V (1.x's).
-// - henderson, planck (junction.js): liquid-junction potentials from two compositions (1.x's).
-// - vacuumLevel(def, { material, anchor, offset }) → V_vac − φ of a material (V): anchor a charged
-//   species (its standard level μ°/(zF), less the offset: an electron affinity, an ionisation energy)
-//   or 'phi' (−offset); vacuumDipole(def, left, right) → a face's dipole φ_R − φ_L that puts the two
-//   vacuum levels together (Anderson's rule); vacuumZeroCharge(def, W, inside) → a zeroCharge (V −
-//   φ_edge at zero charge) for a conductor of work function W against inside (Schottky–Mott). def is
-//   a 2.0 definition, its library merged (api-definition.js mergeLibrary). 1.x's.
-// - trap(piece, { density, tauN, tauP, n1 = n_i, charge = 'acceptor' | 'donor', name = 'X', material,
-//   T = the material's }) → { library (the piece with the trap's two immobile states, D = 0, the
-//   filled one's μ° an electron's μ at n₁ above the empty one's), bulkReactions (the two captures,
-//   kf 1/(τN_t)), c0 (half full), trap: { name, material, empty, full, density, n1, ni } } (1.x's,
-//   less c0For: a function, so t.c0For throws, naming trapC0); trapC0(t, { donors, acceptors }) →
-//   c0 for a layer of that doping, the trap at its equilibrium filling there (n from neutrality with
-//   np = n_i², its own charge left out): 1.x's c0For.
-// - unitWarnings(def) (unit-warnings.js): 2.0 warnings for numbers that look like unit slips.
-// - check(r, { refine, tol, order }) (check.js) → { ok, items, text }: is this answer right? Each
-//   verdict on a second route: the species ledgers and the second law's book at a steady state, the
-//   device regridded twice as fine with the state carried there, its species listed in reverse; a
-//   transient's conserved amounts against the call's start. 1.x's check(dev, sol) is refused.
-// - describe(def) (describe.js) → a readable summary of a definition (compiled first), with warnings.
-// - traces(r, { species, standard, phi, energy, levels, labels, shifts, definition }) (traces.js) → a
-//   level diagram's lines as plain data, each a copy of the result's own V, Vstd, φ or level(r, half)
-//   (with energy: true, the energy-up band diagram of e⁻ and h⁺, E = −V); speciesRole(r | definition,
-//   name) → { role, slot }, a charged species' colour; typeset(name, z) → 'SO₄²⁻'. A result's species
-//   charges and region names come from its device (a copy of a result takes { definition }). The
-//   drawing is src/plot.js (bandDiagram(r), levelChart(traces)).
-// - polarization(r, { interface: 'A|B' } | { port, x }, V, { surface }) (polarization.js) → an
-//   electrode's curves at levels V with the solution beside it held: each reaction's compiled law with
-//   the metal's level moved, r's own rate to the bit at its level; the surface held or in equilibrium.
-// - dissipation(r) (dissipation.js, its contract there) → where the power goes: the second law's book
-//   (probe.js ledger, check()'s power item) split by mechanism (each species' transport, each reaction,
-//   each face's transfer) and place, and along x (W/m³ per node, a face's part a sheet at its x), the
-//   parts summing to the book's total; for an advance's state also what each store takes up (stored), and
-//   the energies of the run so far (run).
-// - particles(r, { species, dots, weight, cap, cells, random }) (particles.js) → a swarm of dots that
-//   samples r's concentrations, fluxes and reactions' one-way rates; .step(dt), .update(r).
-//   Both read the result's compiled device (they solve nothing), so a copy of a result is refused (a
-//   result of driftlet/worker's device is a result, not a copy: its device compiled here, once).
-// - live(def, { worker, onresult, budgetMs, promise }) (live.js) → a device for sliders: set(controls),
-//   a warm solve from the last good state with no recompile (cold where that fails); edit(patch), the
-//   last state carried; define(def); advance(opts), one frame from the last result. Each a promise of
-//   { result, info }, the result the last good one; changes made while one runs are solved together.
-//   With worker, the device runs in a Web Worker (src/worker.js, driftlet/worker).
-// - statusLine(...results | infos | errors) (status-line.js) → the one line a page shows: why there is no answer, or what can't
-//   be trusted in the one shown, '' for nothing; the author's fix goes to the console.
-// - perovskiteCell({ V, light, bulkSRH }), PEROVSKITE_SCANS, hysteresis(trace, turn?, { terminal })
-//   (perovskite.js, its contract there): IonMonger's default planar perovskite cell as a plain
-//   definition, IonMonger's own J–V scans of it, and a loop's figures of merit read from a 2.0 trace
-//   (each sweep named by its direction, the current out −current). 1.x's, the trace 2.0's.
-// - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired:
-//   each throws its 2.0 form.
+// which solves the result's device again, and describe(def), which compiles def. particles(r)
+// and live(def) return objects with methods, the exceptions to plain data.
+// What each function takes and returns is said on it, below, and to users in docs/kit.md. What is
+// exported here from a module of its own has its contract there (check.js, describe.js, traces.js, polarization.js, dissipation.js,
+// particles.js, live.js, status-line.js, junction.js, perovskite.js, unit-warnings.js, data.js).
+// 1.x's call forms (ohmic(V, species), bath(c, reference, drive)) are refused, naming the options object, and
+// build, layer, combine, alloy, recorder, injector, photogeneration and recombination are 1.x's, retired:
+// each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
 import { H2O as WATER_MU25, IONS as ION_TABLE, ionMeant, ionNamed, silverChlorideAt, T25, T_MIN, T_MAX, WATER_EPSR as EPSR25, waterAt, waterFollows, waterMu0At } from './aqueous-data.js';
 import { bernoulli } from './kernels/bernoulli.js';
