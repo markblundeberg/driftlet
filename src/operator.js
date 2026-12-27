@@ -62,7 +62,7 @@
 //     tighter test can be met by: a tie x₂ − x₃ = 0 misses by an ulp). The rows pass when
 //     backward ≤ rtol. A row whose exact solution makes all its terms vanish cannot pass on
 //     rounding dust (its residual is its scale) unless refinement reaches the exact 0: give a
-//     per-row atol for it (the slice's balance row fed only by a face's flux slot);
+//     per-row atol for it (a balance row fed only by a face's flux slot);
 //   - forward: |d|/|x| (max norms) for the correction d the factor gives at the returned
 //     iterate: an estimate of its relative error. With xtol finite it is measured even when the
 //     rows pass, at the cost of one more substitution, and the solve converges only once it is

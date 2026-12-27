@@ -172,7 +172,7 @@ export function polarization(r, where, V, opts) {
   });
   // A step held at equilibrium isn't idle: at the steady state its rate is what the surface's balance
   // asks of it, every surface species made as fast as it's used, Σ ν r = 0, the other steps' rates as
-  // their kinetics give them (1.x's, Astra's fifth pass): from the rows' Gram matrix. Quasi-equilibrium
+  // their kinetics give them: from the rows' Gram matrix. Quasi-equilibrium
   // only while the step is fast for its share: passing y near equilibrium takes it an affinity of about
   // y/i₀, so past a tenth of its exchange rate it's refused, at the first V (as given) where it is.
   if (equilibrated.size) {

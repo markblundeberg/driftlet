@@ -105,7 +105,7 @@ export const listToo = (name) => `. A material's species is listed in species to
 // A normalised reaction or link at zero is shut in both directions, whatever its reverse limit.
 export const switchedOff = (r) => r.k0 === 0 || r.vf === 0 || r.G === 0 || r.P === 0;
 
-// Fields of an object: those of the slice, then those 1.x has that the slice refuses.
+// Fields of an object: those taken, then those 1.x has that are refused.
 // Marcus–Hush–Chidsey kinetics (lambda, the reorganization energy, in place of alpha; 1.x's
 // src/device.js): one electron to or from the metal (|ν z| = 1 for its carrier, the reaction's one
 // participant from the metal's side), to or from a molecule or ion (no band carrier, e±/h±, among
@@ -1651,7 +1651,7 @@ function rateLink(link, lpath, sname, z, isTerminal, mat, i) {
 }
 
 /**
- * Validate a 1.x definition against the slice and normalise it.
+ * Validate a 1.x definition against what compile takes and normalise it.
  * @param {object} def a plain 1.x device definition
  */
 // No charge anywhere in the definition (normalize's φ-free device, above its faces): every species neutral,
@@ -1985,7 +1985,7 @@ export function normalize(def, cells = null) {
     // reactions across it (ion transfer, exciton splitting, interface SRH: nonConductorReactions), at
     // its edge nodes
     const reactions = nonConductorReactions(idef, path, f, matL, matR, regions, species, speciesIndex, RT, 'pinned', new Set(Object.keys(idef.species ?? {})));
-    // structure: what the face is built as (features.js), the one case the slice computes
+    // structure: what the face is built as (features.js), the one case computed
     faces.push({ name: `${regions[f].name}|${regions[f + 1].name}`, structure: 'pinned', planes, gaps, dipole: gaps.reduce((a, g) => a + g.dipole, 0), links, reactions });
   }
 

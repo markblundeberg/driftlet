@@ -1129,7 +1129,7 @@ function leasedNewton(model, start, controls, options, { useIslands = false, pro
   const u = Float64Array.from(start.u), uLo = Float64Array.from(start.uLo);
   evaluate(model, u, uLo, Vhat, ws);
   const amounts = stateFacts(L, model.facts, ws).amounts;
-  // (a conserved amount the slice can't write as a law is a reason, not a throw: a held current at
+  // (a conserved amount that can't be written as a law is a reason, not a throw: a held current at
   // a pinned contact, its charge a Gauss readback)
   let laws;
   try {
@@ -2446,7 +2446,7 @@ function solveSteady(model, state, controls, options, probeIslands = false) {
   if (warm?.ok) return warm;
   // cold, holding what the state held where there is one (its laws' targets: a closed salt's
   // inventory must not fall back to its c0 because a warm start failed)
-  // (a start the slice can't make is a reason, not a throw)
+  // (a start that can't be made is a reason, not a throw)
   const cold = (V, voltages) => ({ ...coldStart(model, V, { voltages }), ...(state && { targets: state.targets, time: state.time, recipe: state.recipe }) });
   // (a cold answer that is frozen, a reaction far from equilibrium that nothing balances at a rate the solve
   // can't resolve (frozenReactions), isn't the rest: once more from the start with each face plane balanced

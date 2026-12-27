@@ -26,7 +26,7 @@
 // the facts' incidence B. Islands use the same row transformation as impedance.
 // The Arnoldi vector is a (scaled) storage right-hand side, so its action is
 // T = M K⁻¹ with K = J + σ M. Starting with two applications discards the nilpotent
-// part for the slice's index-1 and index-2 faces. Zero Ritz values are outside the
+// part for index-1 and index-2 faces. Zero Ritz values are outside the
 // search, and every candidate is lifted and checked on the pencil from both sides.
 // The result's window reports each shift's inverse-map cutoff and the distance to
 // the end of its converged Ritz prefix. A failed DC search can retry on a small

@@ -27,7 +27,7 @@ const fail = (message) => {
 // The ions both solutions name, with their charge and diffusivity, and both concentrations. A
 // neutral solute carries no current and feels no field, so it has no part in the potential: it's
 // dropped. (Kept, listed last in planck's, its concentration was the one neutrality fixes, and the
-// shooting "did not converge"; Astra's fifth pass.)
+// shooting "did not converge".)
 // (its arguments' shapes first: called with one missing, henderson() would throw a raw TypeError from
 // Object.keys)
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -85,7 +85,7 @@ export function henderson(left, right, ions, { T = 298.15 } = {}) {
   }
   // ln(g_R/g_L)/(g_R − g_L) = ln(1 + r)/(r g_L), r = b/g_L: 1/g_L at equal conductivities, where the
   // plain form is 0/0; near them, log1p; and beyond, the ratio's own log (1 + r rounded, 100 mM
-  // against 1e-15 read −∞, and at 1e-12 64 µV off; Astra's fifth pass).
+  // against 1e-15 read −∞, and at 1e-12 64 µV off).
   const VT = (GAS_CONSTANT * T) / FARADAY, r = b / gL;
   return (-VT * a * (Math.abs(r) < 1e-8 ? 1 - r / 2 : Math.abs(r) < 0.5 ? Math.log1p(r) / r : Math.log(gR / gL) / r)) / gL;
 }
@@ -115,7 +115,7 @@ export function planck(left, right, ions, { T = 298.15, steps = 4000 } = {}) {
   const scale = Math.max(...list.map((p) => Math.max(p.cL, p.cR)));
   // Shot from the dilute side, the sign turned back at the end: aimed at a dilute side, the
   // shooting can't hit concentrations near its tolerance (100 mM against 1 nM didn't converge),
-  // and from it, it holds to 1e12:1 (Astra's fifth pass).
+  // and from it, it holds to 1e12:1.
   const g = (side) => list.reduce((t, p) => t + p.z * p.z * p[side], 0), sign = g('cL') > g('cR') ? -1 : 1;
   const [from, to] = sign > 0 ? ['cL', 'cR'] : ['cR', 'cL'];
   const cL = list.map((p) => p[from] / scale), cR = list.map((p) => p[to] / scale);
@@ -135,7 +135,7 @@ export function planck(left, right, ions, { T = 298.15, steps = 4000 } = {}) {
   };
   // The field goes as 1/Σz²c, so toward a dilute side it steepens without bound: steps even in x
   // missed it, 100 mM against 0.1 mM −274 mV where −73.6 is right, and against 10 µM already
-  // 0.13 mV off (Astra's fifth pass). So the steps are even in ξ, with Σz²c taken to go
+  // 0.13 mV off. So the steps are even in ξ, with Σz²c taken to go
   // geometrically across, g(x) = g_L (g_R/g_L)^ξ: x = expm1(Lξ)/expm1(L), L = ln(g_R/g_L), each
   // step in x as long as g is large there, which follows a binary salt's profile (c linear in x)
   // to within the steps' resolution of its logarithm.

@@ -1,4 +1,4 @@
-// compile(def, options) → Model: a 1.x definition (the slice's subset, definition.js) compiled in
+// compile(def, options) → Model: a 1.x definition (the subset definition.js takes) compiled in
 // two phases. First resolve: the definition is normalised and each feature
 // instance becomes a record (features.js); options.records(list, spec), where given, returns the
 // records to compile in their place (an extension adds its own, a probe's test swaps one); a pinned
@@ -15,8 +15,8 @@
 // measurement of the prototype). DRIFTLET_TIES in the environment changes the default (a test run
 // in another mode).
 // The neighbour rules the report lists for resolve (a hold moving across an equality link, a face
-// coupling nothing where φ is undefined on both sides, a layer's D slope) have no instance among
-// the slice's features: a hold takes its own held box out of the solve (its level the drive's,
+// coupling nothing where φ is undefined on both sides, a layer's D slope) have no instance here:
+// a hold takes its own held box out of the solve (its level the drive's,
 // its balance the terminal's readback), never a row another feature owns, and the ledger
 // (facts.js) refuses two holds on one quantity, across an ideal link too.
 // Then Facts: the definition's derived facts, once (facts.js), and the drive's, memoised per

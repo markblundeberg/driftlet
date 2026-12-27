@@ -298,7 +298,7 @@ export function live(def, opts) {
         });
         // (on a failure too, with the last good result: a page that listens only here sees it, and one
         // that ignores info.failed redraws what it had. Skipped on a failure, a slider page reading only
-        // onresult showed nothing, not even in the console: the live port's report, 5 Dec 2026)
+        // onresult showed nothing, not even in the console)
         // (and the changes refused alone among others that were solved, each once, after the answer: a status line
         // written from each call keeps what was refused)
         const refusals = out.errors && !out.errors.every(Boolean) ? [...new Set(out.errors.filter(Boolean))].map(alone) : [];

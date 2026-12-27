@@ -34,8 +34,8 @@
 // inside the bar everywhere it could be read.
 //
 // Near a fold the noise is the whole bar (J⁻¹ divides it by λ), and there it was measured against a
-// cubic whose roots and rounding error are known exactly (the fold-bar helper's report, 3 Dec 2026;
-// test/stability-error.test.js). Over 2143 states either side of the fold, to 2e-11 of it: the
+// cubic whose roots and rounding error are known exactly
+// (test/stability-error.test.js). Over 2143 states either side of the fold, to 2e-11 of it: the
 // propagation was first order's own everywhere (λ's error over slope × true distance one constant,
 // with the state's noise displacement up to its whole distance from the fold); the floor read the
 // cubic's rounding error σ as 0.78σ to 1.20σ (10% to 90%: a χ on 16); and λ was within one bar of

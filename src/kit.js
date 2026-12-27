@@ -623,7 +623,7 @@ export function trap(lib, opts) {
   const [empty, full] = charge === 'acceptor' ? [`${name}0`, `${name}-`] : [`${name}+`, `${name}0`];
   const zEmpty = charge === 'acceptor' ? 0 : 1;
   // (a second trap of one name in a material: its states the first's, one pool holding the second's
-  // density alone; 1.x's Astra fifth pass)
+  // density alone)
   for (const s of [empty, full]) need(mat.species[s] === undefined, `trap: material '${m}' already has '${s}', a trap named '${name}': give the second trap a name (name: 'Y', say), so that its states are its own`);
   const zOf = { [empty]: zEmpty, [full]: zEmpty - 1 };
   for (const sp of lib.species) need(zOf[sp.name] === undefined || sp.z === zOf[sp.name], `trap: the piece already has a species '${sp.name}' of charge ${sp.z}: give the trap another name`);
@@ -661,7 +661,7 @@ export function trapC0(t, doping) {
   const { donors = 0, acceptors = 0 } = doping ?? {};
   need(num(donors) && donors >= 0 && num(acceptors) && acceptors >= 0, `trapC0: the layer's doping, donors and acceptors (mol/m³, ≥ 0), got ${shownV(donors)} and ${shownV(acceptors)}`);
   const { empty, full, density, n1, ni } = t.trap;
-  // (each by its own root and fraction, never a difference of near-equals: 1.x's Astra fifth pass)
+  // (each by its own root and fraction, never a difference of near-equals)
   const net = donors - acceptors, root = Math.sqrt((net * net) / 4 + ni * ni);
   const n = net >= 0 ? net / 2 + root : (ni * ni) / (root - net / 2);
   return { [empty]: (density * n1) / (n + n1), [full]: (density * n) / (n + n1) };

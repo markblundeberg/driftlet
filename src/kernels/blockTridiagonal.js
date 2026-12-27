@@ -192,7 +192,7 @@ export class BlockTridiagonal {
     // Eliminated from the left, a mode that only the blocks after it hold (a closed region's
     // level behind a face, whose unknowns are fluxes) leaves a pivot of round-off, which then
     // scales all that follows: a device solved, its mirror image
-    // refused (round 9's mirror property: a reacting solution with its bath on the right, pivot
+    // refused (a reacting solution with its bath on the right, pivot
     // ratio 3e-40 where the other way round has 7e-4, and Newton's first update 1e29 thermal
     // units).
     const rev = this._reversed(), n = this.n;
@@ -309,7 +309,7 @@ export class BlockTridiagonal {
         // 1e-18 below which a pivot is perturbed: a closed compartment's level lost to round-off
         // left pivots 2e-17 to 6e-15 of their terms, solves of backward error up to 0.24, and the
         // other way round was never tried, a mirrored membrane cell taking 112 factorisations for
-        // the 104 written the other way (Neon's review, 3.1). Not higher: from 1e-14 a floating MOS
+        // the 104 written the other way. Not higher: from 1e-14 a floating MOS
         // gate's inversion layer, a population held weakly, counts as lost, and the right one kept
         // lets it drift; see factor.)
         if (bestVal <= 1e-15 * col) this.lostColumns++;

@@ -4,7 +4,7 @@
 // partial sum (7e-15 at 40) is the floor under a, and kf times that floor is a rate. In a film of
 // A + B + E = C + D with μ°/RT of 40, −40 and 0.3, kf 1e14, the flux out moved by 5e-4 with the
 // order the equation was written in (E's digits dropped into A's partial sum before A cancelled
-// against B; round 4, B6). So each term's product and each partial sum keep their rounding in a
+// against B). So each term's product and each partial sum keep their rounding in a
 // low word, and the sum is good to about an ulp of a itself, in any order.
 //
 // The accumulator is two doubles, acc[0] the high word and acc[1] the low, so that a + its

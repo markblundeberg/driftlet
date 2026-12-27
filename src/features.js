@@ -480,7 +480,7 @@ function segments(spec, r) {
 // index 2 for a level, whose balances store.)
 function face(spec, f) {
   const { grid, faces, species, VT } = spec;
-  // one case per structure the definition admits (definition.js faceStack); the slice's one is
+  // one case per structure the definition admits (definition.js faceStack); the one computed is
   // 'pinned': one plane, thin gaps, φ̂ tied across with their summed dipole, each linked level tied
   if (faces[f].structure === 'conductor') return conductorFace(spec, f);
   if (faces[f].structure === 'capacitive') return membraneFace(spec, f);

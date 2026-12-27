@@ -154,7 +154,7 @@ function ticks(a, b, n) {
 }
 // Tick labels with the decimals their step needs (0.05: two), trailing zeros dropped. Four
 // significant digits wrote 10985 nm as "10990", a label 5 nm from its tick on a 20 nm axis,
-// and [1, 1.00004] as 1, 1, 1, 1 (round 6's plot chase).
+// and [1, 1.00004] as 1, 1, 1, 1.
 const tickFormat = (step) => {
   const d = Number.isFinite(step) ? Math.min(20, Math.max(0, -Math.floor(Math.log10(step) + 1e-9))) : 0;
   return (v) => String(+v.toFixed(d));
@@ -163,7 +163,7 @@ const tickFormat = (step) => {
 // The range of what's drawn within [xs, xe], padded: the nodes inside the window and the lines'
 // values where they cross its edges, so a line leaving through an edge stays in the frame (a
 // zoom fitted to the nodes alone let it out). Drawn traces are fitted whether or not they're
-// zoomed: an edited trace's cached range left its plot empty (round 6's plot chase).
+// zoomed: an edited trace's cached range left its plot empty.
 function fit(tr, xs, xe) {
   const { x } = tr;
   let lo = Infinity, hi = -Infinity;
@@ -248,7 +248,7 @@ export function levelChart(tr, opts) {
   const { width = 640, height = 360, ylabel = tr.energy ? 'electron energy (eV)' : 'voltage (V)', range, xlim, title, ytick } = opts ?? {};
   need([width, height].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0), `levelChart: width and height are sizes in px > 0, got ${width} × ${height}`);
   need(ytick === undefined || typeof ytick === 'function', 'levelChart: ytick is a function writing a tick label from its value, (v) => string');
-  // (a range over ±∞ ran the tick loop without end; 1.x's round 6)
+  // (a range over ±∞ ran the tick loop without end)
   const asText = (r) => (Array.isArray(r) ? `[${r.join(', ')}]` : String(r));
   need(range === undefined || validRange(range), `levelChart: range must be [lo, hi], finite, with lo < hi; got ${asText(range)}`);
   need(xlim === undefined || validRange(xlim), `levelChart: xlim must be [x0, x1] in m, finite, with x0 < x1; got ${asText(xlim)}`);
@@ -341,7 +341,7 @@ export function levelChart(tr, opts) {
   const order = [...series].sort((a, b) => (STROKE[a.kind]?.width ?? 2) - (STROKE[b.kind]?.width ?? 2));
   // A solid line lying within a pixel of one already drawn (same weight, another colour)
   // everywhere in view would hide it: at equilibrium E_Fp covered E_Fn, and pn.html's legend
-  // showed a blue swatch with no blue line (round 6's plot chase). It's drawn dashed over the
+  // showed a blue swatch with no blue line. It's drawn dashed over the
   // other instead, so the two colours alternate along the one level. Where they part, as under
   // bias, both are solid.
   const tol = (0.75 * (y1 - y0)) / ph;

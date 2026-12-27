@@ -873,7 +873,7 @@ function coldStartOnce(model, Vhat, { seeds = false, reactionSeeds = false, mixe
       }
     }
   }
-  // a start beyond a double's range is a device the slice can't represent: say which store
+  // a start beyond a double's range is a device no state can represent: say which store
   for (const st of stores) {
     const a = storeAmount(st);
     if (!Number.isFinite(a)) {

@@ -34,7 +34,7 @@ const finite = (a) => {
  * A plot range from the extremes of what's drawn, padded 6%; null where nothing finite is.
  * A spread under a part in 10¹² of the values is rounding, not a profile, so it's drawn flat,
  * ±0.5 about it: two equal baths' levels came out one ulp apart, and an axis an ulp wide stalled
- * the tick loop (1.x's round 6 plot chase).
+ * the tick loop.
  * @param {number} lo
  * @param {number} hi
  * @returns {[number, number] | null}
@@ -211,7 +211,7 @@ export function traces(r, opts) {
   if (energy) for (const name of shown) need(carriers.includes(name), `traces: '${name}' has no band to draw as an energy; draw it as a species voltage (energy: false)`);
   const sign = energy ? -1 : 1, unit = energy ? 'eV' : 'V';
   // E_Fn beside holes that are there: a metal-only device whose library also carried a
-  // semiconductor has an h+ of no values, and its one Fermi level read E_Fn (1.x's round 6).
+  // semiconductor has an h+ of no values, and its one Fermi level read E_Fn.
   const bipolar = has('h+');
   const energyLabels = { 'V:e-': bipolar ? 'E_{Fn}' : 'E_F', 'Vstd:e-': 'E_c', 'V:h+': 'E_{Fp}', 'Vstd:h+': 'E_v' };
   const pretty = (name) => (Object.hasOwn(zOf, name) ? typeset(name, zOf[name]) : name);
@@ -232,7 +232,7 @@ export function traces(r, opts) {
   } else if (phi) series.push({ id: 'phi', label: energy ? '−qφ' : 'φ', kind: 'phi', role: 'phi', slot: 0, y: Array.from(r.phi, (v) => sign * v) });
   for (const lv of levels) need(typeof lv?.half?.equation === 'string', "traces: each of levels is { half, label, standard }, its half a half() (as { half: half('Fe3+ + e- = Fe2+') })");
   // A couple is its equation and its fixed μ: the hydrogen couple at two H₂ pressures is two
-  // levels, which shared a colour and a label (1.x's round 6). Where two share an equation, their
+  // levels, which shared a colour and a label. Where two share an equation, their
   // labels give the fixed μ.
   const fixedOf = (lv) => Object.entries(lv.half.fixed ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const keyOf = (lv) => `${lv.half.equation}\u0000${JSON.stringify(fixedOf(lv))}`;
@@ -244,7 +244,7 @@ export function traces(r, opts) {
     const y = Array.from(levelOf(r, lv.half, !!lv.standard, (name) => (Object.hasOwn(zOf, name) ? zOf[name] : undefined)), (v) => sign * v);
     const which = shared(lv) && fixedOf(lv).length ? ` (${fixedOf(lv).map(([n, mu]) => `μ_{${pretty(n)}} = ${kJ(mu)}`).join(', ')})` : '';
     // On the energy-up chart a standard level is drawn at −qV°, so it's an energy there, E°, as
-    // E_c and E_F beside it are: a 'V°' named a voltage at the opposite sign (1.x's round 6).
+    // E_c and E_F beside it are: a 'V°' named a voltage at the opposite sign.
     const std = lv.standard ? (energy ? 'E° ' : 'V° ') : '';
     series.push({
       id: `level:${k}`,

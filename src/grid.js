@@ -19,7 +19,7 @@ export const DEFAULTS = Object.freeze({ ratio: 1.2, minCells: 8 });
 // A region given no grid options at all: fine at its ends, coarse inside.
 export const defaultSpacing = (length) => ({ hmin: length / 1000, hmax: length / 20 });
 // Whether grid options give any (a field given as undefined is not given): `grid: {}` turned the
-// default grading off, 8 uniform cells for 54 graded ones, unwarned (Astra's third pass).
+// default grading off, 8 uniform cells for 54 graded ones, unwarned.
 export const gridGiven = (o) => o !== null && typeof o === 'object' && Object.values(o).some((v) => v !== undefined);
 // Whether they give a ratio over 1 and nothing it could grow from: the default sizes then, at that ratio. (With minCells, or a ratio of 1,
 // equal cells are what's asked for.)
