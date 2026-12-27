@@ -45,6 +45,7 @@
     "cuts": "node bench/cuts.js",
     "pages": "node bench/pages.js",
     "goes-on": "node bench/goes-on.js",
+    "edits": "node bench/edits.js",
     "promise": "node bench/promise.js",
     "smoke": "node tools/smoke.js",
     "shots": "node tools/shots.js",

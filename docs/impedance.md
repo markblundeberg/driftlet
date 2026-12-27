@@ -211,10 +211,12 @@ Notes:
   growing real modes that meet and leave the real axis as a pair (or a pair that splits on it)
   change no count, and are no mismatch. A point whose verdict is `'undecided'` keeps
   `stability()`'s reason in its mark.
-- **What it can miss.** With `stability: false` there are no counts to check, so an S whose two
-  folds are narrower than one step can be stepped over.
+- **What it can miss.** With `stability: false` there are no counts to check: an S whose legs lie within
+  about 0.4 kT/q of each other in every potential can be stepped over, however wide it is, and the trace goes on along the
+  far leg with `ok: true`. With them on, an S or an unstable stretch narrower than a step (`diagnostics.step`, in the
+  drive's units) can still fall between two points: set `numerics: { step }` below the narrowest you're looking for.
 - **Honest stops.** If the curve can't be followed further, the trace stops, and `end` says
-  where. It never hops to another branch to keep going.
+  where.
 - **`budgetMs`.** It stops between steps, at a point a continuation can start from: `ok: true`,
   `done: false`, its points so far, the warning `branch.budget`. Continue with
   `branch({ from: br, terminal, to, budgetMs })` along the same terminal to the same `to`; a

@@ -2038,7 +2038,8 @@ Beyond the tests, a change to the core is checked by `bench/bench.js --check` (d
 counters), `bench/laws.js` (every law alone at random points, against its formula in 240-bit
 arithmetic), `bench/stress.js` and `bench/promise.js` (random devices, every result judged, and
 advance's promise against finer references), `bench/pages.js` (whole pages: random sliders dragged on
-random devices and our own, through `live()` and a frame loop; for hours, not for CI), and `tools/oracle`, which replays 1.26.0's own suite on
+random devices and our own, through `live()` and a frame loop; for hours, not for CI),
+`bench/edits.js` (every small edit of the templates' devices, beside the last tag's answers: read before a release), and `tools/oracle`, which replays 1.26.0's own suite on
 2.x through `oracle-adapter.js` (its README has the commands). A refactor meant to change nothing
 changes none of their numbers, and `npm run shots` retakes the demos' screenshots byte for byte.
 
