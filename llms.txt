@@ -173,9 +173,9 @@ dev = next;
   potential.
 - **A double layer at a face** (`diffuse`) wants its edge cell wider than the layer, several nm at 10 mM, or
   it's refused; one resolved on the grid (ε > 0) wants cells inside its Debye length.
-- **Temperature.** The library's numbers follow the device's `T` (silicon 150–500 K, water 0–50 °C);
-  a live change is an edit: `dev.edit({ T: 350 })`. A formula that reads a piece's numbers wants it made
-  there: `semiconductor('Si', { T })`, `aqueous(names, { T })`.
+- **Temperature.** Library numbers follow `T` (silicon 150–500 K, water 0–50 °C), live by `dev.edit({ T })`.
+  Yours stay: with it give k0, a gas's or solid's μ°, a nerve's gates (`hodgkinHuxley({ T })`). Read numbers
+  off `semiconductor('Si', { T })`, made there.
 - **A steady state is the end:** salt spread right through, a battery flat, a nerve run down. To watch it get
   there, or to start from what's written, `advance()` cold, from the `c0`, not from `solve()`.
 

@@ -363,6 +363,8 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
 
 A change of temperature is `dev.edit({ T: 350 })`: the library's data move with it. A material holding a μ° of your own, a
 trap's say, comes remade in the same edit, `'materials/Si'` beside `T` ([data](data.md#at-other-temperatures)).
+Other numbers of yours stay as they are, rates among them: give k0, or a nerve's gates, in that edit too,
+`dev.edit({ T, 'interfaces/out|in/gates': hodgkinHuxley({ T }).gates })`. Gates left behind are said on every result (`units.gates`).
 
 ## Results
 

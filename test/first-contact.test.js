@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY } from '../src/index.js';
-import { live, aqueous, bath, hodgkinHuxley, unitWarnings, describe } from '../src/kit.js';
+import { live, aqueous, bath, hodgkinHuxley, unitWarnings, describe, check, statusLine } from '../src/kit.js';
 
 const ok = (r, what = '') => { assert.ok(r.ok, `${what}: ${r.reason}`); return r; };
 const gel = (fixedCharge) => ({
@@ -30,6 +30,30 @@ test('a nerve warmed without its gates: their temperature is said, and the one e
   assert.deepEqual([units(axon(279.45)), units(axon(298.15)), units(axon(298.15, 279.45))], [[], [], ['units.gates']]);
   const [w] = unitWarnings(axon(298.15, 279.45));
   assert.match(w.message, /rates for 279.* K, in a device at 298.* K, where they are 7\.8\d* times faster\. /); assert.match(w.fix, /write the gates of hodgkinHuxley\(\{ T: 298\.15 \}\)/);
+});
+
+test('a nerve warmed by an edit of T alone says so on every result, once a membrane; with its gates in the same edit, or barely warmed, nothing', async () => {
+  const T0 = 279.45, warm = 293.15, gates = 'interfaces/in|out/gates', cold = compile(axon(T0)), told = (r) => ok(r).warnings.filter((w) => !w.note).map((w) => w.code);
+  assert.deepEqual(told(cold.solve()), []);
+  const left = cold.edit({ T: warm }), rest = left.solve(), [w] = rest.warnings;
+  for (const r of [rest, left.advance({ from: rest, by: 1e-5 }), left.edit({ 'interfaces/in|out/capacitance/C': 0.02 }).solve()]) assert.deepEqual(told(r), ['units.gates']);
+  assert.ok(statusLine(rest).includes(`${(3 ** ((warm - T0) / 10)).toFixed(1)} times faster`), statusLine(rest)); // (Hodgkin and Huxley's own Q₁₀)
+  assert.equal(check(rest).text.split('(units.gates)').length, 2); assert.equal(describe(left.definition).split('(units.gates)').length, 2, 'said once');
+  // the fix it gives, taken as written
+  const patch = Function('hodgkinHuxley', `return ({ T: ${warm}, ${/\((')?(interfaces.*)\)/.exec(w.fix).slice(1).join('')} })`)(hodgkinHuxley);
+  assert.deepEqual(Object.keys(patch), ['T', gates]);
+  for (const dev of [cold.edit(patch), left.edit({ [gates]: patch[gates] }), cold.edit({ T: T0 + 0.4 })]) assert.deepEqual(told(dev.solve()), []);
+  // a gate of the page's own beside their three: the fix keeps it, as the K⁺ channel needs
+  const hh = hodgkinHuxley({ T: T0 }), a = { alpha: { type: 'exp', rate: 50, midpoint: -0.05, scale: 0.02 }, beta: { type: 'exp', rate: 50, midpoint: -0.05, scale: -0.02 } };
+  const mine = cold.edit({ [gates]: { ...hh.gates, a }, 'interfaces/in|out/species/K+/gates': { n: 4, a: 1 } }), [more] = mine.edit({ T: warm }).solve().warnings;
+  const kept = Function('hodgkinHuxley', 'gates', `return ({ T: ${warm}, ${/\(('interfaces.*\}), with/.exec(more.fix)[1]} })`)(hodgkinHuxley, mine.definition.interfaces['in|out'].gates);
+  assert.deepEqual(told(mine.edit(kept).solve()), []);
+  // a port's gates; and live()
+  const each = hodgkinHuxley({ T: T0, area: 1e4 }), c = { 'Na+': 50, 'K+': 400, 'Cl-': 450 }, port = compile({ T: warm, library: [aqueous(Object.keys(c), { epsr: 0 })], regions: [{ name: 'axon', material: 'water', length: 1e-3, c0: c }],
+    ports: { m: { region: 'axon', V: 0, area: 1e4, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: { 'Na+': 440, 'K+': 20, 'Cl-': 460 }, reference: 'phi' }, gates: each.gates, species: each.species } } });
+  const [p] = port.advance({ by: 1e-5 }).warnings; assert.ok(p.code === 'units.gates' && p.fix.includes("'ports/m/gates': hodgkinHuxley({ T: 293.15 }).gates"), p.fix);
+  const lv = live(axon(T0)); await lv.ready;
+  try { const { result } = await lv.edit({ T: warm }); assert.deepEqual(told(result), ['units.gates']); assert.deepEqual(told((await lv.edit(patch)).result), []); } finally { lv.close(); }
 });
 
 test('live(): two edits in one tick that only hold together are taken together, in either order, and one refused alone is refused still', async () => {

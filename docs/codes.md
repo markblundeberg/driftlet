@@ -22,7 +22,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `definition.host-mu0`, `definition.adsorbate-mu0` | a `mu0` on the host's own `ocv` curve; an adsorbate's on the dissolved ion's scale |
 | `definition.she` | `bath(c, { reference: SHE, offset })`, or `reference: RHE` |
 | `definition.beam-twice` | one beam, `alpha: { material: α, … }`, for two that are one |
-| `units.…` | the number the fix names, through the kit's `units` |
+| `units.…` | the number the fix names, through the kit's `units`; for `units.gates`, a nerve's gates at the device's `T`, `hodgkinHuxley({ T }).gates` |
 | `light.silicon` | a beam of the material's own: `flux: solarPhotonFlux(gap)`, `alpha` |
 | `transport.outrun` | a longer region or a smaller voltage: real carriers stop speeding up at some 1e5 m/s, which driftlet leaves out |
 | `transport.breakdown` | a smaller reverse voltage: a real device breaks down, which driftlet leaves out. Where `I` is held, hold `V` |

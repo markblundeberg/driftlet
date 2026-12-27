@@ -21,7 +21,7 @@
 // electrode reaction's k0 over 10 mol/(m²·s) (only where e⁻ takes part, at a face with a conductor
 // on a side or sides unknown: a splitting exciton's k0 is a velocity times cRef); λ in (0, 1000)
 // J/mol (eV typed in); a port's area in (0, 100) m²/m³ (cm²/cm³ typed in); a terminal's V over 50 V.
-// Hodgkin and Huxley's gates (by their voltages) at rates for another temperature than the device's (code 'units.gates').
+// Hodgkin and Huxley's gates (by their voltages) at rates for another temperature than the device's (code 'units.gates', on every result too: a T changed alone leaves them).
 // A light source's flux over 10 mol/(m²·s) (about 1400 suns by AM1.5G photon count).
 import { FARADAY, AVOGADRO } from './constants.js';
 import { isObj, KitError } from './kit-error.js';
@@ -57,7 +57,7 @@ function gradeDiffusivityWarnings(regions) {
 }
 
 // The broad heuristics can flag deliberate choices, such as small μ° in a chosen gauge.
-// Only extreme diffusivities from the merged definition go on every result.
+// Only extreme diffusivities from the merged definition go on every result, and gates at another temperature's rates (api.js).
 export function extremeDiffusivityWarnings(def) {
   const out = [];
   for (const [m, mat] of Object.entries(def.materials)) {
@@ -174,20 +174,27 @@ export function unitWarnings(def) {
     });
   };
   // Hodgkin and Huxley's gates, known by their voltages: their rates say what temperature they are for
-  const gated = (path, o) => {
+  const gated = (path, edited, o) => {
     if (!isObj(o?.gates) || !isNum(def.T)) return;
     const at = Object.entries(HH_GATES).flatMap(([k, g]) => ['alpha', 'beta'].flatMap((d) => { const r = o.gates[k]?.[d]; return isObj(r) && r.rate > 0 && Math.abs(r.midpoint - g[d].midpoint) < 1e-9 && Math.abs(r.scale - g[d].scale) < 1e-9 ? [HH_T + (10 * Math.log(r.rate / g[d].rate)) / Math.log(3)] : []; }));
-    const T = at[0];
-    if (at.length === 6 && at.every((t) => Math.abs(t - T) < 0.01) && Math.abs(T - def.T) > 0.5) warn('gates', `${path}.gates`, `The gates open and close at Hodgkin and Huxley's rates for ${fmt(T)} K, in a device at ${fmt(def.T)} K, where they are ${fmt(powr(3, Math.abs(def.T - T) / 10))} times ${def.T > T ? 'faster' : 'slower'}`, `write the gates of hodgkinHuxley({ T: ${def.T} }), in the same edit as T`, 'one was changed without the other');
+    const T = at[0], made = `hodgkinHuxley({ T: ${def.T} }).gates`, faster = powr(3, (def.T - T) / 10);
+    if (at.length !== 6 || !at.every((t) => Math.abs(t - T) < 0.01) || Math.abs(T - def.T) <= 0.5) return;
+    out.push({
+      code: 'units.gates', where: `${path}.gates`, T: def.T,
+      message: `What this membrane does in time is probably wrong: its gates open and close at Hodgkin and Huxley's rates for ${fmt(T)} K, in a device at ${fmt(def.T)} K, where they are ${fmt(Math.max(faster, 1 / faster))} times ${faster > 1 ? 'faster' : 'slower'}. Likely one was changed without the other.`,
+      // (an edit replaces the gates whole: any beside their three are written again)
+      fix: `${path}.gates: write the gates of hodgkinHuxley({ T: ${def.T} }), in the same edit as T ('${edited}/gates': ${Object.keys(o.gates).length > 3 ? `{ ...gates, ...${made} }, with gates the ones there now` : made}).`,
+      detail: `${path}.gates: the six rates are Hodgkin and Huxley's of ${HH_T} K times ${fmt(powr(3, (T - HH_T) / 10))}, which their Q₁₀ of 3 gives at ${fmt(T)} K. Rates chosen so, by another Q₁₀ or to slow the nerve down, read the same here`,
+    });
   };
   // faces: keyed 'A|B' (regions by name), or the positional array
   const regionMaterial = (name) => materials[regions.find((g) => isObj(g) && g.name === name)?.material];
   const faces = Array.isArray(def.interfaces)
-    ? def.interfaces.map((f, k) => ({ f, path: `interfaces[${k}]`, sides: [regions[k], regions[k + 1]].map((g) => (isObj(g) ? materials[g.material] : undefined)) }))
-    : Object.entries(isObj(def.interfaces) ? def.interfaces : {}).map(([name, f]) => ({ f, path: `interfaces[${JSON.stringify(name)}]`, sides: name.split('|').map(regionMaterial) }));
-  for (const { f, path, sides } of faces) {
+    ? def.interfaces.map((f, k) => ({ f, name: `${regions[k]?.name}|${regions[k + 1]?.name}`, path: `interfaces[${k}]`, sides: [regions[k], regions[k + 1]].map((g) => (isObj(g) ? materials[g.material] : undefined)) }))
+    : Object.entries(isObj(def.interfaces) ? def.interfaces : {}).map(([name, f]) => ({ f, name, path: `interfaces[${JSON.stringify(name)}]`, sides: name.split('|').map(regionMaterial) }));
+  for (const { f, name, path, sides } of faces) {
     if (!isObj(f)) continue;
-    gated(path, f);
+    gated(path, `interfaces/${name}`, f);
     capacitance(`${path}.capacitance.C`, f.capacitance?.C, membraneLike(f));
     // (an exchange current is an electrode's: a metal on one side, or sides not known)
     if (sides.length !== 2 || sides.some((m) => m === undefined || isObj(m?.conductor))) kinetics(path, f.reactions);
@@ -203,7 +210,7 @@ export function unitWarnings(def) {
   for (const [name, p] of Object.entries(isObj(def.ports) ? def.ports : {})) {
     if (!isObj(p)) continue;
     const path = `ports${key(name)}`;
-    gated(path, p);
+    gated(path, `ports/${name}`, p);
     capacitance(`${path}.capacitance.C`, p.capacitance?.C, membraneLike(p));
     kinetics(path, p.reactions);
     // (an area per volume typed in cm²/cm³ is 100 times too small: a mesh at 10 cm²/cm³ went by)

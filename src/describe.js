@@ -69,7 +69,7 @@ export function describe(def) {
   const { species, materials, regions, grid } = spec, RT = model.RT, planar = !(spec.geometry?.type && spec.geometry.type !== 'planar');
   const lines = [], times = [];
   const warnings = [
-    ...meta.warnings.filter((w) => w.code !== 'units.D').map(written),
+    ...meta.warnings.filter((w) => !w.code.startsWith('units.')).map(written),
     ...unitWarnings(def).map(written),
     // (the author's caution, not a result's warning: it holds for the device, and a learner's page
     // that prints r.warnings would carry it on every move)
