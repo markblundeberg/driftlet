@@ -53,6 +53,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `branch.start`, `branch.steps`, `branch.stopped`, `branch.mismatch`, `branch.unlocated` | a start to one side; a smaller `numerics: { step }`; `stability: false` for the curve alone |
 | `stability.undecided`, `stability.modes`, `stability.failed` | `contour: true`, or disturb it and `advance` |
 | `stability.counted` | nothing: it says what the verdict rests on, behind a resistance or at a held current |
+| `live.afresh` | the run played again from here, or a starting amount in the edit (`'regions/…/c0'`): no state could be carried to the changed device |
 | `drive.unsupported` | hold that terminal's `V` |
 | `live.left-out` | the refused change again, or its slider put back to what is shown, with a `set()`, an `edit()` or a `define()` |
 | `call.refused` | a mistake in the call: its reason says which, in the code's own words |

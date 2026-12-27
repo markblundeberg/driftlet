@@ -18,7 +18,8 @@
 //   transient frame's (an advance's, its state not steady) and no set() comes with the edit, the
 //   carried result itself (start 'carried', its clock kept, no solve): the next frame continues it. A
 //   frame that can't be carried (with a set() or without) stays, and the device with it (info.failed, the carry's
-//   reason): never a cold solve in the middle of a transient.
+//   reason): never a cold solve in the middle of a transient. A cold solve (after a set() too) that loses what the last good
+//   state had taken in or given out, a battery's charge, says so: 'live.afresh'.
 // - define(def): a new definition: compiled, and solved cold at its own drive (the drive set() made is
 //   dropped).
 // - advance(opts): one frame of a transient, dev.advance({ from: the last result, ...opts }) with the
@@ -106,6 +107,20 @@ function leftOut(wanted, refusedEdits, drive, def, r) {
   return {
     code: 'live.left-out', message: `This doesn't show a change that was refused before: ${out[0]}${out.length > 1 ? `, and ${out.length - 1} more` : ''}.`,
     fix: 'Make that change again (the same set(), edit() or define()), or put its slider back to what is shown, with a call too.', detail: `refused, and not in the answer: ${out.join('; ')}`,
+  };
+}
+// what a state had gained or lost since its device's own start (own), and an answer from such a start (r) doesn't hold: an amount both conserve. (The own
+// start asked too, since an edit may change that by itself: other fixed charge, other ions beside it)
+function goneFrom(state, own, r) {
+  const of = (x, label) => x?.amounts?.find((a) => a.label === label)?.amount, all = [state, r].flatMap((x) => (x.amounts ?? []).map((a) => Math.abs(a.amount)));
+  const far = (a, b) => Math.abs(a - b) > 1e-3 * Math.max(Math.abs(a), Math.abs(b)) + 1e-9 * Math.max(...all), share = (g) => Math.abs(g.after / g.before - 1);
+  const gone = (state.amounts ?? []).map(({ label, amount }) => ({ what: label, before: amount, after: of(r, label), own: of(own, label) })).filter((g) => g.after !== undefined && far(g.before, g.after) && !(g.own !== undefined && !far(g.before, g.own))).sort((a, b) => share(b) - share(a));
+  if (!gone.length) return null;
+  const [{ before, after }] = gone;
+  return {
+    code: 'live.afresh', amounts: gone.map(({ what, before, after }) => ({ what, before, after })),
+    message: `This is worked out from the device as it was made: what went into it or out of it since then is gone${Math.abs(Math.log10(after / before)) < 4 ? `, and it holds ${fig(100 * (after / before))}% of what it held` : ''}.`,
+    fix: 'Run it to where it was again from here (advance()), or give the edit the amount to start with (a c0).', detail: `the state before couldn't be kept, and the amounts are a cold start's: ${gone.map((g) => `${g.what}, ${fig(g.before, 4)} before and ${fig(g.after, 4)} here`).join('; ')}`,
   };
 }
 // a frame's controls as it leaves them: each wave at its value where the frame stopped
@@ -431,6 +446,13 @@ export function live(def, opts) {
         r = await next.solve(ctl);
         start = 'cold';
         if (!r.ok) return no(refused(told(warm, r)));
+      }
+      // (a battery's charge, gone with a state that couldn't be kept; not where the edit names a starting amount)
+      if (good && start === 'cold' && !edits.some(([path]) => /(^|\/)(c0|theta0)(\/|$)/.test(path))) {
+        let w = goneFrom(good, null, r);
+        // (the edited device's own start, asked only where an amount differs: another cold solve, which mustn't cost the page its answer. Not to be had, nothing is said)
+        if (w && edited) { let own = null; try { own = await device.solve(callControls(drive)); } catch { own = null; } w = own?.ok ? goneFrom(good, own, r) : null; }
+        if (w) r.warnings.push(w);
       }
     } catch (error) {
       // (a wrong drive: the solve's own refusal, a CallError naming the fix)

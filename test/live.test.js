@@ -522,6 +522,53 @@ test('two edits in a row between transient frames each carry the frame\'s state,
   }
 });
 
+// (a battery charged on the page, at rest, given a reference electrode: no state is carried to a new port, the changed device was solved from its
+// own start, and the charge was gone with nothing said)
+test('a charged battery whose edit no state is carried through starts as it was made, and the answer says so; one never charged, or given its amount in the edit, hears nothing', async (t) => {
+  const { def, R, I, lithium } = batteryParticle(), wire = { ...def.ports.electrolyte, I: 0 }, reference = { 'ports/reference': wire }, cMax = 50000; delete wire.V;
+  // (by Nernst's law and the count of the lithium: 0.88 of the sites an hour at this current)
+  const E = (x) => 4 - ((GAS_CONSTANT * def.T) / FARADAY) * Math.log(x / (1 - x)), at = (q, x, what) => near(q.result.terminals.right.V, E(x), 1e-5, what), full = 0.1 + 0.88 / 2;
+  const codes = ({ info }) => (info.warnings ?? []).filter((w) => w.code === 'live.afresh');
+  const charged = async (dev) => { await within(dev.advance({ by: 1800, I: { right: I } })); const q = await within(dev.set({ I: { right: 0 } })); at(q, full, 'at rest'); return q; };
+  for (const worker of [false, nodeWorker]) {
+    const dev = live(def, { worker });
+    try {
+      at(await within(dev.ready), 0.1, 'as made');
+      // never charged: its own start is where it was (made twice as wide too, with eight times the lithium)
+      for (const more of [{}, { 'regions/particle/length': 2 * R, 'ports/electrolyte/window': [2 * R - 10e-9, 2 * R] }]) {
+        const wide = more['regions/particle/length'] ?? R, q = await within(dev.edit({ ...reference, ...more, 'ports/reference': { ...wire, window: [wide - 10e-9, wide] } }));
+        assert.equal(q.info.start, 'cold', JSON.stringify(q.info)); assert.equal(statusLine(q.info), ''); await within(dev.define(def));
+      }
+      const before = await charged(dev), after = await within(dev.edit(reference)), [w] = codes(after);
+      assert.ok(w, `nothing said: ${JSON.stringify(after.info)}`);
+      at(after, 0.1, 'as made'); assert.equal(after.info.start, 'cold');
+      assert.deepEqual(problems({ ...w, message: coded(w.message, w.code) }), []); assert.equal(statusLine(after.info), coded(w.message, w.code));
+      assert.match(w.message, /holds 19% of what it held/); near(w.amounts[0].after / w.amounts[0].before, 0.1 / full, 1e-6, 'the lithium'); near(-w.amounts[0].before, lithium(before.result), 1e-12, 'before');
+      assert.equal(statusLine((await within(dev.set({ I: { right: 0 } }))).info), '', 'said of that answer');
+      // the same with its amount given
+      await within(dev.define(def)); await charged(dev);
+      const given = await within(dev.edit({ ...reference, 'regions/particle/c0': { Li: full * cMax } }));
+      at(given, full, 'given its charge'); assert.equal(statusLine(given.info), '');
+      // and an edit its state is carried through keeps it
+      const kept = await within(dev.edit({ 'materials/host/inserted/Li/D': 2e-14 }));
+      at(kept, full, 'kept'); assert.deepEqual([kept.info.start, statusLine(kept.info)], ['carried', '']);
+      if (!worker) {
+        // (the old device's own start not to be had, whose edit doubled the amount by itself: the answer all the same, and nothing said that can't be known)
+        await within(dev.define(def)); let cold2 = 0; failing(t, 1, (o) => !o.from && ++cold2 === 2);
+        const wide = [2 * R - 10e-9, 2 * R], unknown = await within(dev.edit({ 'regions/particle/length': 2 * R, 'ports/electrolyte/window': wide, 'ports/reference': { ...wire, window: wide } })); t.mock.restoreAll();
+        assert.equal(cold2, 2, 'asked'); at(unknown, 0.1, 'as made'); assert.deepEqual([unknown.info.start, statusLine(unknown.info)], ['cold', '']);
+        await within(dev.define(def)); await charged(dev); await within(dev.edit({ ...reference, 'regions/particle/c0': { Li: full * cMax } }));
+        // a drive whose warm solve fails is solved cold too
+        failing(t, 1, (o) => o.from); const cold = await within(dev.set({ V: { electrolyte: 0.1 } })); t.mock.restoreAll();
+        assert.equal(cold.info.start, 'cold'); near(cold.result.terminals.right.V, 0.1 + E(full), 1e-5, 'c0 is what the edit gave'); assert.equal(statusLine(cold.info), '');
+        await within(dev.define(def)); await charged(dev);
+        failing(t, 1, (o) => o.from); const gone = await within(dev.set({ V: { electrolyte: 0.1 } })); t.mock.restoreAll();
+        near(gone.result.terminals.right.V, 0.1 + E(0.1), 1e-5, 'as made'); assert.match(statusLine(gone.info), /19% of what it held\. \(live\.afresh\)$/);
+      }
+    } finally { dev.close(); }
+  }
+});
+
 test("1.x's spellings meet their 2.0 forms: onsolution, maxRamp, and options checked", () => {
   assert.throws(() => live(diode(), { onsolution() {} }), (e) => e instanceof KitError && /onsolution became onresult/.test(e.message));
   assert.throws(() => live(diode(), { maxRamp: 8 }), (e) => e instanceof KitError && /maxRamp is gone in 2\.0/.test(e.message));

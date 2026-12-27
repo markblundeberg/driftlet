@@ -67,6 +67,7 @@ test('no list a device\'s size spreads into a call\'s arguments (Math.max/min/hy
     ['probe.js', 'Math.max(...S.flat()', 'a coupled group\'s members, squared'],
     ['probe.js', 'Math.max(...lambda.map(Math.abs))', 'the chemical gauge\'s species'],
     ['probe.js', 'out.push(...isothermSymmetry(', 'the checks a few samples fail'],
+    ['live.js', 'Math.max(...all)', 'what the device conserves, twice'],
     ['branch.js', 'fixed.push(...islandPins, ...cutPins(cuts))', 'the islands and cuts'],
     ['branch.js', 'events.push(...found)', 'a step\'s events'],
     ['features.js', 'inputs.push(...md.species.map((j) => zetaAt(spec, g, j, mat)));', 'a statistics model\'s species'],
