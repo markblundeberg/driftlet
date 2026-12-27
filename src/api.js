@@ -85,7 +85,7 @@
 // 'record.face' (a probe on a face that named no region, its two sides apart: the left one read, probe its index),
 // 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
 // stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
-// 'steady.run-flat' (a closed cell's steady state at held voltages, its currents 0 at any), 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
+// 'steady.run-flat' (a closed cell's steady state, what its electrodes use gone), 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
 // covering under half its region: a profile is in device x), 'definition.left-behind' (a window, a light's end, a profile or a cross-section an edited length left in its old x: left-behind.js), 'transport.doping-mobility' (lightly doped
 // Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s), 'units.gates' (Hodgkin and Huxley's gates at rates for another temperature than the device's), 'light.silicon' (silicon's sunlight on another semiconductor),
 // 'carry.charge' (a held voltage's stored
@@ -1090,7 +1090,7 @@ export class CompiledDevice {
     let last = null;
     numerics[ACCEPTED] = (a) => { last = { model: a.model, state: a.state }; latest.set(a.model, a); own?.(a); };
     let raw = calling('solve', this.#meta, () => (opts.newtonOnly ? newton2 : solve2)(this.#model, from, ctl, numerics));
-    if (raw.ok) { const flat = runFlat(this.#model, raw.state.controls); if (flat.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...flat] }; }
+    if (raw.ok) { const c = (state) => () => solutionParts2(this.#model, state).c, flat = runFlat(this.#model, c(raw.state), from?.status === 'stepped' ? c(from) : null); if (flat.length) raw = { ...raw, warnings: [...(raw.warnings ?? []), ...flat] }; }
     // (done: false where its budget was spent before it converged, which is no refusal: its reason says so)
     const spent = !raw.ok && !!raw.diagnostics?.budget?.spent;
     const r = this.#result('solve', raw, { ...(raw.ok && { state: raw.state }), start: from ? 'from' : 'cold', ...(raw.ok ? { done: true } : spent && { done: false }) }, { from, controls: ctl });

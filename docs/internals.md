@@ -1755,7 +1755,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `statistics.degenerate` | an ideal band carrier past a quarter of its c_ref | its voltage off by 5 mV or less |
 | `statistics.concentrated` | an ideal solution's solutes past 10 mol/L at a node, or past 20 at an analytic layer's plane | |
 | `mixture.compression` | a Maxwell–Stefan region's ε past 1e-6 (a liquid), 1e-2 (a gas) | |
-| `steady.run-flat` | a steady state with two or more terminals held at voltages whose every current a conserved total makes 0 (conditions.js `runFlat`): electrodes that react, no bath, no insertion host | |
+| `steady.run-flat` | a steady state where a species an electrode's reaction takes or makes, and nothing feeds, has moved by over a quarter of itself since the `c0` (or the run solved from), beyond what charging the plates takes (conditions.js `runFlat`): two or more terminals, no ion fed, no insertion host. Silent for a cell that only mixes (a concentration cell), and for one that uses up only what reacts in the bulk too, or under 1e-4 of the most given | |
 | `cold.sealed` | a cold start set a charge that a held current conserves to 0 | |
 | `solve.unbounded` | a converged state with no error bound | where what's left is small |
 | `solve.slow` | a steady state reached by solving for a part only slow flows set (a film behind a barrier): the years it takes, from the last factor's answer to one more mol/(m²·s) into it | where it takes under a year |

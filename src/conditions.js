@@ -109,8 +109,7 @@ import { dhMargin, dhState, DH_MARGIN, KIND } from './statistics.js';
 import { fermiHalf, fermiHalfInverse } from './fermi.js';
 import { named, nodeWords, wording } from './names.js';
 import { fig, figLength, figTime, figVolts, spots, VISIBLE, VISIBLE_VOLTS } from './plain-words.js';
-import { leftNullSpace, rank } from './integer.js';
-import { gradedAt, profileAt, switchedOff } from './definition.js';
+import { c0At, gradedAt, profileAt, switchedOff } from './definition.js';
 
 // the worst of each kind and record over several states' cautions (branch's points)
 export function worstCautions(lists) {
@@ -1210,23 +1209,45 @@ export function outside(model, u, uLo, Vhat) {
   return null;
 }
 
-// A closed cell's steady state at held voltages: run flat. Each conserved total ties the charges its terminals have passed to amounts, which
-// rest in a steady state, so where those ties say every terminal's is 0, it is at any voltage (a zinc and a copper plate in juice: nothing
-// brings the zinc back). Of a cell whose electrodes react (a capacitor's 0 is no surprise), that no bath feeds, and with
-// no insertion host (which a held voltage fills on purpose: its OCV).
-const flats = new WeakMap();
-function closed(model) {
-  if (!flats.has(model)) {
-    const { spec, facts: { ns, nt, columns }, terminals } = model, reactions = [...spec.faces, ...spec.ports].map((at) => at.reactions ?? []).filter((list) => list.length), reacting = reactions.length > 0 && !reactions.some((list) => list.every(switchedOff)), on = terminals.map((t, k) => (t.passes === false ? -1 : k)).filter((k) => k >= 0);
-    const tied = () => leftNullSpace({ rows: ns + nt, columns: columns.map(({ col }) => col) }, { pairs: true }).map((w) => { const row = on.map(() => 0); for (const [s, x] of w) if (s >= ns && on.includes(s - ns)) row[on.indexOf(s - ns)] = x; return row; }).filter((row) => row.some(Boolean));
-    const fed = [spec.contacts.left, spec.contacts.right, ...spec.ports].some((at) => at.links?.some((l, i) => l && !['e-', 'h+'].includes(spec.species[i].name) && (l.type ?? l) !== 'blocked' && !switchedOff(l)));
-    const host = Object.values(model.definition.materials ?? {}).some((m) => m?.inserted);
-    flats.set(model, reacting && !fed && !host && on.length > 1 && rank(tied()) === on.length);
+// A closed cell's steady state is where its electrodes' reactions have ended (a zinc and a copper plate in juice pass no current at any voltage; a
+// Daniell cell whose copper plates on its zinc too has no voltage). Judged on the state: what an electrode's reaction takes or makes and nothing
+// feeds has moved, beyond what charging the plates takes, by a quarter of itself since the cell was given (its c0, or the run it goes on from). Not
+// of a cell a bath gives ions, nor of an insertion host (which a held voltage fills on purpose: its OCV), nor by a species that reacts in the
+// bulk too (its c0 needn't be at rest there), nor by a step that passes no electron (CO settling on a plate).
+const spending = new WeakMap(), SPENT = 0.25, TRACE = 1e-4; // (a model's, the species to judge by and how many go with an electron; TRACE of the most given is too little to matter)
+const carrier = (name) => name === 'e-' || name === 'h+';
+function spendable(model) {
+  if (!spending.has(model)) {
+    const { spec, terminals } = model, { species, contacts, ports, faces } = spec, on = (list) => (list ?? []).filter((rx) => !switchedOff(rx)), of = (list) => on(list).flatMap((rx) => (rx.nu ?? rx.makes).map((t) => t.i));
+    const fed = [contacts.left, contacts.right, ...ports].flatMap((at) => (at.links ?? []).flatMap((l, i) => (l && (l.type ?? l) !== 'blocked' && !switchedOff(l) && !carrier(species[i].name) ? [i] : [])));
+    const closed = terminals.filter((t) => t.passes !== false).length > 1 && !fed.some((i) => species[i].z !== 0) && !Object.values(model.definition.materials ?? {}).some((m) => m?.inserted);
+    const elsewhere = new Set([...fed, ...of(spec.reactions), ...of(spec.light)]), each = new Map();
+    if (closed) for (const { nu } of [...faces, ...ports].flatMap((at) => on(at.reactions))) {
+      const mine = nu.filter((t) => t.i !== undefined), electrons = mine.reduce((n, t) => (carrier(species[t.i].name) ? n + Math.abs(t.nu) : n), 0); // (a surface's species has no i)
+      if (electrons) for (const t of mine) if (!carrier(species[t.i].name) && !elsewhere.has(t.i)) each.set(t.i, Math.max(each.get(t.i) ?? 0, Math.abs(t.nu) / electrons));
+    }
+    spending.set(model, each);
   }
-  return flats.get(model);
+  return spending.get(model);
 }
-export function runFlat(model, controls) {
-  const held = model.terminals.filter((t) => t.passes !== false && controls?.I?.[t.name] === undefined);
-  if (held.length < 2 || !closed(model)) return [];
-  return [{ code: 'steady.run-flat', message: 'No current flows here, at any voltage: this is the cell run flat. Its electrodes use up what nothing brings back, and a steady state is where that ends.', fix: `To see it deliver, run it in time from rest: dev.advance({ from: dev.solve({ I: { ${/^\w+$/.test(held.at(-1).name) ? held.at(-1).name : `'${held.at(-1).name}'`}: 0 } }), V: { … }, by: … }).`, detail: `a conserved total ties each terminal's charge passed to amounts inside, so every steady current is 0 (held: ${held.map((t) => t.name).join(', ')})` }];
+// c and before: () => the state's concentrations by species and node, and those of the run it goes on from (null: the c0)
+export function runFlat(model, c, before) {
+  const list = spendable(model);
+  if (!list.size) return [];
+  const { species, regions, grid } = model.spec, is = c(), was = before?.();
+  const amounts = species.map(({ name, z }, i) => {
+    let now = 0, given = 0, room = 0;
+    if (!carrier(name)) for (let g = 0; g < grid.nNodes; g++) if (is[name][g] >= 0) { now += is[name][g] * grid.vol[g]; given += (was ? was[name][g] : c0At(regions[grid.nodeRegion[g]], i, grid.x[g])) * grid.vol[g]; room += grid.vol[g]; }
+    return { name, z, now, given, room, each: list.get(i) ?? 0 };
+  });
+  const most = amounts.reduce((m, q) => (q.given > m ? q.given : m), 0), layers = Math.abs(amounts.reduce((sum, q) => sum + (q.z * (q.now - q.given) || 0), 0)), moved = (q) => Math.abs(q.now - q.given) - layers * q.each;
+  const spent = amounts.filter((q) => q.each > 0 && Math.max(q.now, q.given) > TRACE * most && moved(q) > SPENT * Math.max(q.now, q.given)).sort((a, b) => moved(b) - moved(a));
+  if (!spent.length) return [];
+  const words = spent.slice(0, 2).map((q, k) => `${q.name} from ${fig(q.given / q.room)} to ${q.now < 1e-6 * q.given ? 'about 0' : fig(q.now / q.room)}${k ? '' : ' mol/m³'}`).join(' and ');
+  return [{
+    code: 'steady.run-flat', species: Object.fromEntries(spent.map((q) => [q.name, q.now / q.room])),
+    message: `A steady state is where this cell ends, not how it starts. Nothing feeds it what its electrodes use: by then they have brought ${words}, on average. The voltage and current here aren't what it gives before then.`,
+    fix: `To see it deliver, run it in time ${was ? 'on from the run: dev.advance({ from: r, ' : 'from its c0, with no from: dev.advance({ '}V: { … }, by: … }).`,
+    detail: `what an electrode's reaction takes or makes and nothing feeds, at the start and in this state, its mean where it can be: ${spent.map((q) => `${q.name} ${(q.given / q.room).toExponential(3)} to ${(q.now / q.room).toExponential(3)}`).join(', ')} mol/m³`,
+  }];
 }
