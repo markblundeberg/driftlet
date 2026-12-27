@@ -19,13 +19,15 @@
 // - Every unknown is matched by what it means, never by its index: its region, face, species or terminal by
 //   name, and its place along the region. What has no counterpart is refused, naming it.
 // - An edit takes no time, so each box keeps the amounts it holds, and φ̂, the levels and the driven voltages
-//   follow. Two exceptions keep their levels: an ion that a contact held at a voltage feeds by diffusion alone,
-//   and electrons and holes (classesOf).
+//   follow. Two exceptions (classesOf): an ion that a contact held at a voltage feeds by diffusion alone goes to the
+//   level that holds its amount beside the contact's φ̂, and then screens (follow); electrons and holes a contact feeds
+//   keep their levels.
 // - Onto other nodes the old device goes first as it is, then the edit, node to node. Ions that move keep their
 //   levels there, shifted together until each conserved total is the old one (meetLaws).
 // - A longer region holds more of the same material, put in where the region is neutral (restock, cellsBefore).
 // - Then the algebraic rows are met as after a jump (projectStart). A terminal held at I or behind R, and a
-//   floating conductor, keep their stored charge, or the carry is refused; one held at V keeps V, and a charge
+//   floating conductor, keep their stored charge, or the carry is refused (but a contact whose V is kept with its carriers'
+//   levels stores what that makes); one held at V keeps V, and a charge
 //   that moved is said ('carry.charge'). A conserved total that moved is said ('carry.amount').
 // - The clock, the drive and the lights' multiples are kept; the BDF2 history isn't ('carry.restart'). advance's
 //   error estimate is kept, but not across a change of T. The status is 'carried': impedance, stability and
@@ -452,7 +454,7 @@ function carryRun(model, old, state, shaped = old, start = false, restarted = []
   const scaledDrive = (j) => (sT !== 1 && old.terminals[j].drive !== 'I' ? oldDrive[j] * sT : oldDrive[j]);
   if (sT !== 1) state = { ...state, carried: undefined };
   const u = new Float64Array(L.n), uLo = new Float64Array(L.n), two = new Float64Array(2);
-  // (advance's carried error, mapped as the unknowns are: dropped, a coarse run switched V → I → V came back ok, saying it was near)
+  // (advance's carried error, mapped as the unknowns are. If it were dropped, a coarse run switched V → I → V would come back ok, saying it was near)
   const was = state.carried, E = was?.E instanceof Float64Array && was.E.length === OL.n ? new Float64Array(L.n) : null;
   const noLo = E && new Float64Array(OL.n), twoE = new Float64Array(2);
   // (and where the promise began, each potential's start and largest excursion: advance's head. A terminal

@@ -1,4 +1,4 @@
-// A first step that reads worse shorter (advance's head, "The opening"; 2.0/refusal-fixes, A1). Five calls of
+// A first step that reads worse shorter (advance.js, openingNext). Five calls of
 // the promise fuzzer's long run were refused at advance's defaults, each naming the last symptom its halvings
 // met, at 1e-19 to 1e-25 s: "half step underflows … singular Schur complement" (echem 5, 13), "… Newton
 // stalled at φ" (60), "… local error ratio 1.22e+11" (44), "… local error ratio 1.31" (semi 47, after 1,021

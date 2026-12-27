@@ -236,7 +236,7 @@ function drawCounterIons(L, ws, gauss, Drows) {
 // differenced (advance's jump, from a sample its steps or a qualified state left consistent): each Gauss row
 // it keeps is read as its change from the sample, its channels' and stores' stable differences
 // (step-equation.js gaussIncrements, the stable form's), the sample's residual carried, not repaired: read
-// absolutely, the repair moved the mode ε alone holds by ε_mach·Δx·ℓ/λ_D² RT at any jump (advance's head).
+// absolutely, the repair moved the mode ε alone holds by ε_mach·Δx·ℓ/λ_D² RT at any jump.
 // A carry's sample, mapped onto a new grid, isn't consistent there, and its projection stays absolute.
 // implied (Float64Array(n), filled): each closed cluster's Gauss row that its continuity replaced, so one no
 // equation here sets, at how far the cluster's other rows leave it: their rounding, the amounts' kept to
@@ -485,7 +485,7 @@ export function projectStart(model, x, newton, before, changes, pins = null, lev
     for (const r of rows) cont.set(r, [ts, L.gauge[r]]);
   });
   // (differenced, advance's jump: each Gauss row it keeps read as its change from the sample before, the
-  // sample's residual carried; the head's paragraph on the jump's rounding)
+  // sample's residual carried)
   const plateGauss = new Set(incrementGauss.map(([g]) => g));
   const gaussChange = before && differenced ? gaussIncrements(L, (r) => keep[r] === 1 && !plateGauss.has(r)) : null;
   const dxs = gaussChange && Array.from({ length: L.arity + 1 }, (_, k) => new Float64Array(k)), accG = new Float64Array(2), accC = new Float64Array(2);

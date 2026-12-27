@@ -330,7 +330,7 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   `from` and `to`, a profile, a `geometry`'s table. Give those in the same edit; one left at a place its region has moved from is named on every
   result (`definition.left-behind`) until an edit gives it, with its old numbers where it is meant to stay. A new `c0` (`'regions/film/c0'`) is read where a run starts cold; a carried state keeps the concentrations it had and says so
   (`carry.c0`), and is refused where nothing feeds the species, whose old amount every solve from it would keep: solve without `from`.
-- **`newDev.carry(state)`**: a state, or a result, put on `newDev`: a start to solve or advance from, not yet a
+- **`newDev.carry(state)`**: takes a state, or a result, and returns it as `newDev` holds it: a start to solve or advance from, not yet a
   solution. The two devices must come from one `compile()`, by any chain of edits and regrids, in either
   direction; another `compile()`'s is refused, though its names match (unless the two are the same device). Keep the state (or a spread copy of it): a
   clone or a posted copy knows no device but its own. A chain `dev = dev.edit(…)` holds one device, not all of them.
@@ -341,7 +341,7 @@ An edit takes no time, and that decides what a carry keeps:
 |---|---|
 | **Ions, traps, what a surface holds** | the amounts each place had. φ, the levels and a driven terminal's voltage are what jump. So a membrane whose capacitance is edited at open circuit keeps its charge, an edited `mu0` or `cRef` moves nothing through a face, and a bath of another composition diffuses in only once you advance |
 | **Ions beside a contact held at a voltage** | screen at once, within their layers, where the contact feeds them. To see that transient, make the change as a drive: a gate as two ports, the half to remove stepped to its zero-charge voltage |
-| **Electrons and holes a contact feeds** | are there at once: the dielectric time that would bring them is shorter than a frame. Doping doubled, the carriers double |
+| **Electrons and holes a contact feeds** | are there at once: the dielectric time that would bring them is shorter than a frame. Doping doubled, the majority carriers double and the minority ones halve |
 | **A longer region** | holds more of the same material, at the concentrations it had: sealed ions, traps and fixed charge |
 | **Another grid** | each region's totals. What can't move is averaged over the new cells, so a slider that goes back and forth flattens a sharp trap peak: carry each move from the state you started with |
 | **Another `T`** | the composition, and the potentials in volts. A Maxwell–Stefan mixture is refused |

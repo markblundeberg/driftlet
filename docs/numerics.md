@@ -531,7 +531,8 @@ order; [internals](internals.md#steady-solve) has the reasons):
    current it closes in on the limit and says so.
 4. **A march in the voltage** of a terminal held at a current or behind a resistance, until its current crosses the one
    asked. It reaches a junction that passes next to nothing at rest (a silicon diode at 150 K, $`J_s \sim 10^{-27}`$ A/m²).
-   At a held current of 0 where the rest is an equilibrium, the rest is the answer.
+   At a held current of 0 where the rest is an equilibrium, the rest is the answer. Past the fold where a ramp in
+   the current stalls (a switch), it lands on the leg a source would jump to.
 5. **The same again on island rows** (above), where a factor was near singular.
 6. **The light ramped up** from $`10^{-30}`$ of its rate, then **the faces' zero-charge offsets** from zero: both end on the device's own numbers.
 7. **The last retries**, each within a share of work, so that a setting with no answer is told in time: a walk to the
@@ -539,7 +540,7 @@ order; [internals](internals.md#steady-solve) has the reasons):
    an exponential to climb; a cell solved **from its other end**; a terminal no steady current can pass held at its source's voltage.
    Where the device has several steady states, the walk's is the one its open circuit leads to as the supply is turned up.
 
-`diagnostics` says which found it: `ramp`, `march`, `equilibrium`, `light`, `homotopy`, `walk`, `densities`, `otherEnd`, `atSource`.
+`diagnostics` says which of the later ones found it: `ramp`, `march`, `equilibrium`, `light`, `homotopy`, `walk`, `densities`, `otherEnd`, `atSource`.
 
 Each stage ends in the same Newton and the same identities; none returns a state at another drive or
 of another device. A `budgetMs` stops the policy at an iteration after its first Newton round, with
@@ -648,7 +649,7 @@ the step's rounding, growing as $`1/h`$, not truncation), it tries longer steps 
 only on its own estimate.
 
 The promise (adaptive steps, the default) is at the time a call returns, not per step: every
-potential within (`rtol` + `atol`) RT (or within that fraction of its largest excursion, once it has
+potential within (`rtol` + `atol`) RT (or `rtol`/40 of its largest excursion, once it has
 moved more than 40 RT), every stored amount within `rtol` of itself, every terminal current within
 `rtol` of itself plus its resolution. How it's kept:
 

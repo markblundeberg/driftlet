@@ -6,29 +6,30 @@
 //   { ok: false, reason, diagnostics } with no state (and the trace to where it stopped). It integrates to options.t1.
 // - state: a solve's, a carry's or an earlier call's. Null is a cold start: the definition's c0 projected onto the
 //   algebraic rows, or, where a terminal is held at I or behind R and no c0 is written, the device at rest with that
-//   terminal open (diagnostics.start: 'seeds', 'rest').
+//   terminal open.
 // - drive: { V: { name: volts }, I: { name: A/m² }, light: { name: multiple } }, or drive(time, side), 'left' on arrival at a
 //   breakpoint. Its kinks and jumps go in options.breakpoints; a smooth feature narrower than span/32 needs a maxStep.
-// - The state returned owns its buffers, can be cloned, and goes on as one call would: it carries the BDF2 history, the next
-//   step, the carried error, and, between two ticks of the double t, the segment's own clock (state.clock).
+// - The state returned owns its buffers, can be cloned, and goes on as one call would: it carries the BDF2 history,
+//   the carried error, and, between two ticks of the double t, the segment's own clock (state.clock).
 // - A jump in a held voltage is projected at kept amounts, its charge in state.impulses. A terminal at I or behind R
 //   keeps its charge through one. A call of no duration with a new drive returns that projection, the state at t0⁺.
 //
 // What rtol promises (adaptive steps, errorControl 'global'), at the end and, for currents and floating V, at each record. Each is
 // steered to about its scale here, and judged at three times it:
-// - every potential: (rtol + atol) RT, or, once it has moved more than EXCURSION RT since the promise began, that share of
-//   its largest excursion, measured against the terminals driven by a voltage (excursionRefs). It only loosens:
-//   an error taken while it was loose is still carried on the way back.
+// - every potential: (rtol + atol) RT, or, once it has moved more than EXCURSION RT since the promise began,
+//   (rtol + atol)/EXCURSION of its largest excursion, measured against the terminals driven by a voltage (excursionRefs). It
+//   only loosens: an error taken while it was loose is still carried on the way back.
 // - every stored amount: rtol of itself, however small. concentrationAtol (mol/m³, or a map by bulk species) sets a
-//   floor for a trace that stands in for zero; under it, that species' level is loose too, and warned of as floored.
+//   floor for a trace that stands in for zero: below concentrationAtol/rtol, that amount and its level are held to the floor alone.
 //   A signed amount, a plate's charge or a layer's excess, is held to (rtol + atol) RT across its capacity.
 //   errorScale: 'change' measures an amount against its change instead: a small signal on a large background.
 // - every current: rtol·max(|I|, Z) + currentAtol + currentResolution, Z its size on the way through a zero (scaleOf); and
 //   every floating V: (rtol + atol)·V_T.
-// A current or a V past three times that refuses the call, but one small beside the largest reported there, or off by what
-// came in, which comes back with advance.accuracy. A state past it comes back with advance.state-error.
-// So ok alone doesn't say every unknown is within rtol. An error that can't be estimated is refused by name, never
-// passed in silence. The promise covers the stepping since the start, not the start's own error, and not the grid. It is
+// A current or a V past three times that refuses the call. Two come back instead, with advance.accuracy: a current small beside
+// the largest reported there, and one that is off, by up to a tenth (a V, by V_T), through what came in (chainsOwn). A
+// state past it comes back with advance.state-error.
+// So ok alone doesn't say every unknown is within rtol. An estimate lost on the way is refused by name;
+// a current that never had one is warned of (advance.current-unestimated). The promise covers the stepping since the start, not the start's own error, and not the grid. It is
 // measured, not proved, and only on flows that forget their errors: a limit cycle's phase drifts, and a growing mode can
 // be stepped over (restCheck looks for one).
 //
@@ -42,10 +43,10 @@
 //   their change where their rounding would show (step-equation.js).
 //
 // promise: false is per-step control alone: no carried error, no rerun, each current the step's own, record times read
-// between steps. A promised call can start from its state, not inherit from it.
+// between steps. A promised call from its state begins its promise there.
 //
 // options.record, { every } or { at }: result.trace, its row 0 the state at t0⁺, its last at t1. Each time is a landing, but no
-// breakpoint: the steps are otherwise the unrecorded call's, to the bit. passed sums each step's charge as its time
+// breakpoint: the history and the step control carry on through it, and the readings made there move no step. passed sums each step's charge as its time
 // formula has it, and each jump's impulse whole.
 // options.until (until.js): the call ends where a condition is first met.
 import { excursions } from './excursion.js';
@@ -90,12 +91,11 @@ const OPTIONS = {
 };
 const RETRY_OPTIONS = Object.keys(OPTIONS).filter((key) => key !== 'maxAttempts');
 // A potential held to (rtol + atol) RT until it has moved this many thermal units from where the
-// promise began (about 1 V at 298 K), then to (rtol + atol) of its excursion over it (the head).
+// promise began (about 1 V at 298 K), then to (rtol + atol)/EXCURSION of its excursion (the head).
 const EXCURSION = 40;
 // The amount check's own floor on each store concentrationAtol doesn't set (set, even to 0, it replaces it),
 // mol/m² a box of cross-section, on the amount alone and never on its level. It binds the amount check on
-// amounts so small that κ·rtol of them is under it, and hands them to their level's and φ̂'s checks (the
-// head).
+// amounts so small that κ·rtol of them is under it, and hands them to their level's and φ̂'s checks.
 const AMOUNT_FLOOR = 1e-30;
 
 
@@ -122,10 +122,11 @@ export function chargeWorst(nT, chargeRows, lambdaOf, cs, os, F, a, b) {
 // The Gauss and neutrality rows, in order (chargeWorst's)
 export const chargeRowsOf = (L) => Int32Array.from(L.rowKind.flatMap((kind, r) => (kind === 'gauss' || kind === 'neutrality' ? [r] : [])));
 
-// Which columns of state.carried.excursion.most a potential's excursion is the least over (advance's head):
+// Which columns of state.carried.excursion.most a potential's excursion is the least over:
 // each terminal whose drive is a voltage, held at it or a source behind a series R (its column measured
 // against its terminal's V̂, which tracks the source to I·R and moves with the device through a jump), and the
-// ground, last, where none is.
+// ground, last, where none is. A held current's floating V isn't one: counted, it would hold every row that rides on its
+// run-away to microvolts of a motion of volts, at ten times the work.
 // → Uint8Array(terminals + 1), 1 where it counts.
 export function excursionRefs(model) {
   const L = model.layout, kinds = model.drive().terminalKinds ?? [];
@@ -762,7 +763,7 @@ function attemptRun(model, state, drive, options, control, leases) {
     eqn = stepEquation(model, model.drive(), changes, opts, diagnostics);
     leases.push(eqn);
     // (and with a start no step produced, a solve's, a cold start's, a carry's or a caller's state, no
-    // history: its steps begin in Gauss's stable form, as a jump's do; the head, "A start no step produced")
+    // history: its steps begin in Gauss's stable form, as a jump's do: docs/internals.md, "Gauss's rows as their change")
     if (!state?.history && eqn.anchorGauss()) { preferAnchor = true; eqn.anchorGauss(false); }
   } catch (error) {
     return fail(`advance at t=${time}: ${error.message}`, { kind: 'lost' });
@@ -1225,7 +1226,7 @@ function attemptRun(model, state, drive, options, control, leases) {
 
   function projectJump() {
     candidate.V.set(nextV);
-    // (the jump takes Gauss's stable form, and the steps after it keep it: the head, "At a voltage jump")
+    // (the jump takes Gauss's stable form, and the steps after it keep it: docs/internals.md, "Gauss's rows as their change")
     if (!preferAnchor && eqn.anchorGauss()) preferAnchor = true;
     const why = across(candidate, old, implied);
     if (why) return why;
@@ -2378,6 +2379,7 @@ function attemptRun(model, state, drive, options, control, leases) {
   // No-progress stall stop (adaptive stepping): refuses when the step solver rejects
   // >= STALL_REJECTS of the last STALL_WINDOW attempts while advancing t by < STALL_PROGRESS of the
   // remaining span t1 - t0w and accepted dt fails to grow past STALL_GROWTH× between window halves.
+  // (80 of 200: runs that pass show at most about 60, their steps growing; a pinned stall over 100)
   const STALL_WINDOW = 200, STALL_HALF = STALL_WINDOW >> 1, STALL_REJECTS = 80, STALL_PROGRESS = 1e-3, STALL_GROWTH = 2;
   const stallWhyFlag = fixed ? null : new Uint8Array(STALL_WINDOW);
   const stallTime = fixed ? null : new Float64Array(STALL_WINDOW);
@@ -2472,6 +2474,8 @@ function attemptRun(model, state, drive, options, control, leases) {
   let rejecting = retry?.rejected ?? 0;
   if (retry) { diagnostics.lastRejection = retry.problem; anchorMissed = retry.anchorMissed; }
   // → the next step to try, or 0 to halve as ever. r: the rejection's ratio, Infinity for a solver's.
+  // (to 1/128 of the room at most, and only where a shorter step read no better: BE damps a mode faster than its step
+  // without a trace in the estimate, so a first step grown past a reaction network's period would miss its cycle in silence)
   function openingNext(h, r, problem) {
     const o = open, grew = h > o.top;
     o.tried.push({ h, r, problem });

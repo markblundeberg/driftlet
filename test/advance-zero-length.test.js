@@ -1,5 +1,5 @@
 // A call of no duration with a new drive (by: 0 or to the state's own time) returns the state just
-// after the jump, t0⁺, with its impulse whole (advance.js's head, "A call of no duration").
+// after the jump, t0⁺, with its impulse whole (advance.js's head).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../src/index.js';
@@ -86,7 +86,7 @@ test('a floating gate follows a jump at a call of no duration as it does at a sh
 test('a call of no duration that jumped hands the next call Gauss\'s stable form: by 0 then on is the one call, to the bit', () => {
   // (stress's cell 8, a salt cell 1e6 Debye lengths long against a blocking electrode, stepped 62 mV from
   // rest. Its jump takes Gauss's rows as their change from the sample before, and the steps after it keep
-  // that form (advance.js's head, "At a voltage jump"). A call of no duration has no step behind its state
+  // that form. A call of no duration has no step behind its state
   // to carry the form in its history; without it, the next call's first steps met the ordinary rows'
   // rounding: at rtol 1e-10 its first step's error ratio stayed at ~100 from 1e-14 s down to 1e-24 s and
   // the call refused, "step size underflows", where the one call to 10 ps passes in 184 steps)

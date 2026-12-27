@@ -858,8 +858,7 @@ Tests: advance-gauss-floor.test.js, advance-carried-gauss.test.js, advance-rest-
   into it, it asks stability() there (`advance.unstable-rest`). The outcome travels with the tracker
   (`state.history.wobble.checked`) until the state could have changed it. **Rejected: checking once
   a call:** a frame loop then solves for the rest state every frame.
-- `concentrationAtol`, the excursion weight past 40 RT, and the zero-crossing scale Z are in
-  advance.js's head. Excursions are kept by class of reference, not by terminal: rows × classes a
+- Excursions are kept by class of reference, not by terminal: rows × classes a
   step, where a myelinated axon has 162 ports at one voltage.
 - **Where a budget may stop a run:** on an accepted step, its own ledger returned (a turned-back attempt writes over it), and not where the
   clock already reads the next knot, half a grain before it. Nor, for up to 2,000 steps, among steps collapsing to 128 grains of the segment's

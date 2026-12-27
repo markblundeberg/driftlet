@@ -25,8 +25,8 @@
 // - Kirchhoff over the held boxes' supplies (kirchhoff);
 // - each stretch's balance, and every set of processes slower than some conductance (stretchBalance, slowGroups);
 // - one flux along each stretch between its sources (cuts);
-// - no part of the device that only slow channels reach left out of balance (slow-cut.js), which goes on as a row of its
-//   own and is checked again.
+// - a part of the device that only slow channels reach can still be out of balance (slow-cut.js): its sum is then made a
+//   row, Newton goes on, and everything is checked again.
 // The first that fails is the reason (diagnostics.identities has all).
 //
 // An ok state carries errorBound = BOUND·stepTol, RT: every potential within it of the steady state, where the finish shows

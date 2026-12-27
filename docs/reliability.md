@@ -98,7 +98,8 @@ A transient's accuracy is a promise of `advance`'s, stated at its head (src/adva
 summarised in [device](running.md#advance): at the time a call returns, each terminal current
 within `rtol` of itself, each stored amount within `rtol` of itself, each potential within
 (`rtol` + atol) RT (or, once it has moved over 40 RT, `rtol`/40 of its largest excursion), each
-held to 3×. A current or floating voltage past it refuses the call; a state past it comes back
+held to 3×. (So a small difference between two potentials that have both moved by volts, a barrier or a Nernst offset, is promised only as
+well as the two are, though it measures far closer.) A current or floating voltage past it refuses the call; a state past it comes back
 with the warning `advance.state-error`, and a reading past it by what earlier calls left, or a small current after a large one, with `advance.accuracy`. The steps hold the error locally, so the promise is
 measured, not proved, and it holds where the flow forgets its errors (a decay, a relaxation, a
 response that follows its drive). Each result says how far it thinks it is off, and checking that
