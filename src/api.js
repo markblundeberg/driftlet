@@ -399,8 +399,9 @@ function behind(past, raw, t0, t1) {
   const speed = state.ran < 0.5 * state.moved ? state.ran / state.moved : state.ran / state.spans;
   if (frames < BEHIND || !(speed < 0.5)) return { state };
   const by = Number(went.toPrecision(2)), share = speed < 1e-3 ? 'under 0.1%' : `about ${fig(100 * speed, 2)}%`;
-  return { state, said: { code: 'advance.behind', speed, frames, ...(by > 0 && { by }), message: `This computer can't keep up: the run is going at ${share} of the speed asked for. What it shows is right, only later than it should be.`,
-    fix: `Ask each frame for less of the device's time, no more than it reaches: ${by > 0 ? `by: ${fig(by, 2)} here` : 'this one took no step'}. Or lighten the steps: promise: false, a larger rtol, a coarser grid.`,
+  // (by, what this frame ran, is in no fix: just past a jump each frame runs more than the last, and one that asks for no more than that crawls)
+  return { state, said: { code: 'advance.behind', speed, frames, ...(by > 0 && { by }), message: `The run is going at ${share} of the speed the page asks for, as it often does for a moment after a sudden change. What it shows is right, only later than it should be.`,
+    fix: "Let it go on: just after a start or a jump the steps are tiny, and they grow. Where the line stays, lighten them (promise: false, a larger rtol, a coarser grid), or let the page's clock run slower against the device's.",
     detail: `${frames} frames in a row were stopped by their budgetMs short of the end they asked for, which moved on: of the device's time asked for, ${share} was run (this frame ${went} s of ${t1 - t0} s)` } };
 }
 // whether t is one of w's knots, to the bit

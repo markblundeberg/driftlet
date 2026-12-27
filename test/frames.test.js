@@ -1,4 +1,4 @@
-// What a frame of a page costs, and what it says when it can't keep up. A page hands each frame a waveform of its own,
+// What a frame of a page costs, and what it says when it falls behind. A page hands each frame a waveform of its own,
 // from the last frame's value to the slider's, so each begins on a knot, promise: false. Its steps start again there as
 // after a corner inside one call, at the length they had, not at the smallest box's crossing time (26 doublings a frame,
 // on a 20 nm film of 0.1 nm cells, so that its budget went before its clock moved); and a knot the drive goes straight
@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, retime } from '../src/index.js';
-import { aqueous, ohmic, semiconductor, statusLine } from '../src/kit.js';
+import { aqueous, bath, half, metal, ohmic, semiconductor, statusLine } from '../src/kit.js';
 
 // an oxide film of slow vacancies and quick electrons, as a memristor's page has it
 const T = 300, L = 20e-9, film = () => compile({ T, species: [{ name: 'e-', z: -1, cRef: 1000 }, { name: 'Vo', z: 2, cRef: 1000 }],
@@ -95,7 +95,7 @@ test('a run that falls behind its page says so, by either clock, and a long call
   const counted = said((k, t) => t + 10, 0), clock = said((k) => t0 + 10 * (k + 1), 0);
   for (const { r, at } of [counted, clock]) {
     assert.deepEqual(at, [10, 11, 12, 13], 'after ten such frames in a row');
-    assert.match(statusLine(r), /This computer can't keep up: the run is going at (under 0\.1|about \S+)% of the speed asked for\./);
+    assert.match(statusLine(r), /The run is going at (under 0\.1|about \S+)% of the speed the page asks for, /);
     const w = r.warnings.find((x) => x.code === 'advance.behind');
     assert.ok(w.speed < 0.1 && w.by > 0 && w.frames === at.at(-1), JSON.stringify(w));
   }
@@ -112,6 +112,32 @@ test('a run that falls behind its page says so, by either clock, and a long call
   const caught = dev.advance({ from: counted.r, by: 1e-6, promise: false, ...num });
   assert.equal(said((k, t) => t + 10, 0, 1, caught).at.length, 0);
   assert.equal(said((k, t) => t + 10, 0, 1, retime(counted.r, 0)).at.length, 1);
+});
+
+// (an electrode's step to 0.5 V past rest, 10 ms of it played over a second, 60 frames, each one's budget 10 looks at a clock
+// that counts them. It's behind for its first frames, whose steps are of nanoseconds, and there on time: nothing is slow.
+// A page that asks each frame for what the last one ran, w.by, has reached 1 ms by its 600th)
+test('a run just past a jump is behind for a moment and there on time: its line blames no computer, and its fix lets it go on', (t) => {
+  let looks = 0;
+  t.mock.method(performance, 'now', () => (looks += 1));
+  const bulk = { 'H+': 500, 'Cl-': 535, 'Fe3+': 5, 'Fe2+': 10 }, cell = compile({ T: 298.15, library: [aqueous(['H+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'layer', material: 'water', length: 2e-5, c0: bulk }], interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 0.05 }] } },
+    contacts: { left: ohmic({ carriers: ['e-'], V: 0.5 }), right: bath(bulk, { reference: 'Cl-', V: 0 }) }, grid: { hmin: 1e-8, hmax: 5e-7 } });
+  const rest = cell.solve({ I: { left: 0 } }), V = { left: rest.terminals.left.V }, held = cell.solve({ V }), jump = { V: { left: V.left + 0.5 } }, FRAMES = 60, end = 0.01;
+  const said = [];
+  let r = held;
+  for (let k = 1; k <= FRAMES; k++) {
+    r = cell.advance({ from: r, to: (end * k) / FRAMES, ...jump, promise: false, budgetMs: 10 });
+    assert.ok(r.ok, r.reason);
+    for (const w of r.warnings) if (w.code === 'advance.behind') said.push({ k, w });
+  }
+  assert.ok(said.length >= 5 && said.at(-1).k < FRAMES / 2, said.map((x) => x.k).join());
+  assert.ok(r.done !== false && Math.abs(r.time / end - 1) < 1e-9, `${r.time} s of ${end}`);
+  for (const { w } of said) {
+    assert.doesNotMatch(w.message, /computer|can't/);
+    assert.match(w.fix, /^Let it go on: /);
+    assert.doesNotMatch(w.fix, /\bby\b/);
+  }
 });
 
 // (a budget that runs out just after a step was turned back ends the frame on the step before it: that step's currents, not the turned-back one's.
