@@ -48,7 +48,7 @@ reference.
 
 | Stage | Modules |
 | --- | --- |
-| the public face | `index.js` (the entry), `api.js` (`compile` and the verbs), `api-definition.js` (public definition → src's), `options.js` (each verb's options, by name), `types.js` (JSDoc for `npm run types`), `worker.js`, `worker-device.js` and `worker-thread.js` (driftlet/worker) |
+| the public face | `index.js` (the entry), `api.js` (`compile` and the verbs), `api-definition.js` (public definition → src's), `left-behind.js` (what an edited length leaves in its old x), `options.js` (each verb's options, by name), `types.js` (JSDoc for `npm run types`), `worker.js`, `worker-device.js` and `worker-thread.js` (driftlet/worker) |
 | definition → records | `definition.js` (normalise; refuse by name), `features.js` (each feature instance a record), `grid.js`, `data.js` (band data) |
 | the physics a record uses | `constitutive.js` (rate and store laws), `statistics.js`, `fermi.js`, `adsorption.js`, `diffuse.js` (an analytic layer), `draw.js` (a reaction drawn across one), `host.js`, `ocv.js`, `stefan.js`, `kernels/marcus.js`, `kernels/bernoulli.js` |
 | records → model | `compile.js`, `layout.js` (slots, rows, blocks, second-law kinds), `ties.js` (face ties), `alignment.js` (a neutral plate's alignment), `facts.js` (conserved combinations, by `integer.js`'s exact algebra), `probe.js` (the records' self-checks and the second law's ledger), `names.js` (internal keys → the definition's names) |
@@ -1787,6 +1787,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `live.left-out` | a `live()` answer not at a control, or without an edit, that the page asked for and a solve refused | |
 | `definition.trace` | 0 of an ion or a molecule in a bath or a `c0`, taken as 1e-6 of the most of it anywhere in the device (a `c0`'s by the `c0`s first), or, where there is none, of the most of any ion, balanced on the place's most abundant ion | but for a bath's reference ion, a bath whose ions are all traces, an ion a face's or a port's link passes, or an ion an electrode's reaction takes or makes (in a bath, or in a `c0` no bath has it in) |
 | `definition.profile` | a table covering under half its region | |
+| `definition.left-behind` | after an edited length, a window or a light's edge that was at an end of its region and isn't (by a thousandth of its width), or inside a region that has moved whole, a pipette's apart; a profile or a cross-section a region now reads otherwise, by a thousandth of its range or of the section, but a section where the device is as long as it was; until an edit names it (left-behind.js) | |
 | `definition.mu0T` | μ° for another temperature, where something reads them | within 2 K (some 5 mV) |
 | `definition.adsorbate-mu0` | an inner plane's adsorbate 20 RT or more above its dissolved ion's μ°: an adsorption energy written alone | |
 | `definition.she` | the kit's `SHE` as the reference of a bath whose H⁺ is over 5 mV off unit activity, beside a terminal that isn't a hydrogen electrode | |
@@ -1815,7 +1816,7 @@ now read through the cells, but for a trap's states).
 rules-overruled.test.js holds all this on random
 devices against finer grids.
 
-Tests: warnings.test.js, warning-words.test.js, rules-overruled.test.js, status-line.test.js, definition-cautions.test.js.
+Tests: warnings.test.js, warning-words.test.js, rules-overruled.test.js, status-line.test.js, definition-cautions.test.js, left-behind.test.js.
 
 ### What a state holds
 

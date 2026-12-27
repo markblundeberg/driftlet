@@ -86,7 +86,7 @@
 // 'advance.waveform-dropped' (a state whose call drove a terminal by a waveform that goes on past where it
 // stopped, continued by a call that doesn't name that terminal: held at the wave's value there),
 // 'steady.run-flat' (a closed cell's steady state at held voltages, its currents 0 at any), 'branch.mismatch', 'stability.left' (a mode's left null: a store no readout names, or not representable), 'stability.compression' (a verdict other than 'stable' beside a store that curves down only along a sealed liquid's compression ε, which the model gives no energy), 'impedance.neutral-bulk', 'carry.restart', 'definition.profile' (a region's table
-// covering under half its region: a profile is in device x), 'transport.doping-mobility' (lightly doped
+// covering under half its region: a profile is in device x), 'definition.left-behind' (a window, a light's end, a profile or a cross-section an edited length left in its old x: left-behind.js), 'transport.doping-mobility' (lightly doped
 // Si mobility at 10¹⁷ cm⁻³ of dopants or more), 'units.D' (a definition's D over 1 m²/s), 'units.gates' (Hodgkin and Huxley's gates at rates for another temperature than the device's), 'light.silicon' (silicon's sunlight on another semiconductor),
 // 'carry.charge' (a held voltage's stored
 // charge moved by a carry, its before and after, and amounts as carry.amount's), 'carry.amount' (a conserved total the
@@ -154,6 +154,7 @@ import { carry as carry2, stateModel, familyHas } from './carry.js';
 import { named, wording, observed } from './names.js';
 import { nearest, RENAMES } from './options.js';
 import { translate, respell, DefinitionError, isObj, isWave, editDefinition, restarted, regridDefinition, copyPlain, valueAt } from './api-definition.js';
+import { placesGiven, leftBehindWarnings } from './left-behind.js';
 import { extremeDiffusivityWarnings, siliconLightWarnings, unitWarnings } from './unit-warnings.js';
 import { c0OffNeutral } from './definition.js';
 import { probeReader } from './probes.js';
@@ -956,12 +957,13 @@ const warnedOfGrid = (r, raw, accepted, def, cold, meta) => warnedLater(r, () =>
  * returns ok: false with its reason. Made by compile(def), never by new.
  */
 export class CompiledDevice {
-  #model; #def; #meta; #lineage;
+  #model; #def; #meta; #lineage; #given;
   /**
    * @param {Definition} def
    * @param {object} [lineage] (internal: the lineage token of the device a regrid or an edit came from, for carry)
+   * @param {{ given?: Map<string, any>, patch?: Record<string, unknown> }} [from] (internal: that device's places in device x, and the edit's patch)
    */
-  constructor(def, lineage = {}) {
+  constructor(def, lineage = {}, { given, patch } = {}) {
     const meta = translate(def);
     try {
       this.#model = compile2(meta.def1);
@@ -970,8 +972,9 @@ export class CompiledDevice {
       throw error;
     }
     this.#def = meta.merged;
+    this.#given = placesGiven(this.#def, given, patch);
     meta.warnings = [
-      ...meta.warnings, ...extremeDiffusivityWarnings(this.#def), ...siliconLightWarnings(this.#def), ...unitWarnings(this.#def).filter((w) => w.code === 'units.gates'),
+      ...meta.warnings, ...leftBehindWarnings(this.#def, this.#given), ...extremeDiffusivityWarnings(this.#def), ...siliconLightWarnings(this.#def), ...unitWarnings(this.#def).filter((w) => w.code === 'units.gates'),
       ...(this.#model.warnings ?? []).map((w) => ({ ...respelled(w, meta), where: respell(w.where, meta) })),
     ];
     this.#meta = meta;
@@ -1311,7 +1314,7 @@ export class CompiledDevice {
     need(arguments.length === 1, 'regrid takes one grid object: dev.regrid({ hmin, hmax, ratio, minCells, hLeft, hRight, regions: { name: options } })');
     let def;
     try { def = regridDefinition(this.#def, grid); } catch (error) { throw new CallError(error.message); }
-    return new CompiledDevice(def, this.#lineage);
+    return new CompiledDevice(def, this.#lineage, { given: this.#given });
   }
 
   /**
@@ -1327,7 +1330,7 @@ export class CompiledDevice {
     need(arguments.length === 1, "edit takes one patch: dev.edit({ 'regions/n/length': 2e-6 }) ('/'-paths by name, each value replacing what is there whole)");
     let def;
     try { def = editDefinition(this.#def, patch); } catch (error) { throw new CallError(error.message); }
-    return new CompiledDevice(def, this.#lineage);
+    return new CompiledDevice(def, this.#lineage, { given: this.#given, patch });
   }
 
   /**

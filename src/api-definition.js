@@ -114,7 +114,7 @@ function keysOf(obj, path, known, renames = {}, said = {}) {
 }
 
 // --- a profile, { x, values } in device x: read linearly, constant beyond its ends (definition.js)
-const isTable = (v) => isObj(v) && (v.x !== undefined || v.values !== undefined);
+export const isTable = (v) => isObj(v) && (v.x !== undefined || v.values !== undefined);
 function checkTable(v, path, what, ok) {
   keysOf(v, path, ['x', 'values']);
   need(Array.isArray(v.x) && Array.isArray(v.values) && v.x.length > 0 && v.x.length === v.values.length, `${path} must be a profile { x, values }: two arrays of one length, positions (m, device x) and ${what}`);
