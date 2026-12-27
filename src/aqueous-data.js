@@ -58,6 +58,27 @@ export function referenceAt(ref, T) {
   return ref;
 }
 
+// Liquid water and silver chloride among a reaction's fixed participants, however the phase is written: 'H2O', 'H₂O(l)', 'AgCl(s)'
+// (not 'H2O(g)').
+const PHASES = [[/^H[2₂]O(\(l\))?$/, waterMu0At], [/^AgCl(\((s|cr)\))?$/, silverChlorideMu0]];
+/**
+ * A reaction's fixed μ (J/mol) beside the library's ions at T: water's and AgCl's, the table's at 25 °C (the kit's, or one typed
+ * by hand, within 100 J/mol) or at the T the ions were at, move to T, their difference from the table's kept; any other stays.
+ */
+export function fixedAt(fixed, from, T) {
+  if (![from, T].every((t) => t >= T_MIN && t <= T_MAX)) return fixed;
+  return Object.fromEntries(Object.entries(fixed).map(([name, mu]) => {
+    // (half the water's by its value, whatever its name: oxygen by one electron, 'H+ + e- = w', w being ½ H₂O less ¼ O₂)
+    const table = PHASES.find(([spelt]) => spelt.test(name))?.[1] ?? ([T25, from].some((t) => mu === waterMu0At(t) / 2) ? (t) => waterMu0At(t) / 2 : undefined);
+    if (!table || typeof mu !== 'number') return [name, mu];
+    const off = (t) => mu - table(t), at = Math.abs(off(T25)) < Math.abs(off(from)) ? T25 : from;
+    return [name, at === T || Math.abs(off(at)) > 100 ? mu : table(T) + Math.round(1e3 * off(at)) / 1e3]; // (rounded, so that every way to a T gives the same number)
+  }));
+}
+/** Whether a compiled definition's water is the library's, its ions' μ° the table's at the device's T, so that fixedAt moved its reactions' μ there. */
+export const waterFollows = ({ T, materials }) => Object.values(materials ?? {}).some((m) => m?.data?.solvent === 'water' && Math.abs(m.T - T) <= 0.01 &&
+  (Math.abs((m.mu0T ?? m.T) - T) <= 0.01 || Object.entries(m.species ?? {}).some(([name, p]) => { const ion = ionNamed(name); return !!ion && p?.mu0 !== 0 && p?.mu0 === waterAt([ion], T).species[ion].mu0; })));
+
 // --- the ions at 25 °C (1.x's table: D at infinite dilution, CRC; μ°, Wagman et al.), and water holding them at T
 const freeze = (table) => Object.freeze(Object.fromEntries(Object.entries(table).map(([k, v]) => [k, Object.freeze(v)])));
 export const IONS = freeze({

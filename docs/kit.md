@@ -145,8 +145,8 @@ strength). A conductor is given once.
 - **`semiconductor(name, { T, material })`**, **`aqueous(names, { epsr, T, material, D })`** and
   **`metal(name, { material })`** write pieces from the [data library](data.md), whose tables are
   `SEMICONDUCTORS`, `IONS`, `METALS`, `H2O` and `WATER_EPSR`. A piece made without a
-  `T` follows the device's; one made at a `T` is refused in a device at another. Use
-  `fixed: { H2O: waterMu0(T) }` for liquid water's μ° in J/mol at T (273.15 to 323.15 K).
+  `T` follows the device's; one made at a `T` is refused in a device at another. `fixed: { H2O }`,
+  liquid water's μ°, goes with it; `waterMu0(T)` gives that in J/mol at T (273.15 to 323.15 K).
 - **A piece is plain data.** To add a species the tables lack, edit the piece:
   `lib.species.push({ name: 'H2', z: 0, cRef: 1000 })` and
   `lib.materials.water.species.H2 = { D: 5e-9, mu0: 17.6e3 }`. Tables give an aqueous μ° at 1 mol/L, so its `cRef` is

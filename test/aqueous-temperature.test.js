@@ -114,6 +114,26 @@ test('Ag/AgCl levels use the device temperature and accept explicit fixed partic
   assert.equal(kit.level(copy, AgAgCl)[0], kit.level(r, pinned)[0]);
 });
 
+test('an electrode at rest warmed by an edit: its water and AgCl go with the ions, and level() and traces() draw its couple where it sits', () => {
+  const { AgAgCl, H2O, half, level, traces } = kit, T = 323.15, c = { 'H+': 1000, 'Cl-': 1000 };
+  const rest = (couple) => compile({ T: T25, library: [kit.aqueous(Object.keys(c), { epsr: 0 }), kit.metal('Pt')], grid,
+    regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 10e-6 }], interfaces: { 'Pt|water': { phi: 'uncharged', reactions: [{ ...couple, k0: 1e-2 }] } },
+    contacts: { left: kit.ohmic({ carriers: ['e-'], I: 0 }), right: kit.bath(c, { reference: kit.SHE, V: 0 }) } });
+  const { AgCl } = AgAgCl.fixed, oxygen = (name) => half(`O2 + 4 H+ + 4 e- = 2 ${name}`, { O2: 0, [name]: H2O });
+  // against the standard hydrogen electrode: Bates and Bower's 0.2043 V at 50 °C; oxygen's 1.2291 V less 0.846 mV a kelvin (Bratsch, 1989)
+  for (const [couple, E, tol] of [[half(AgAgCl.equation, AgAgCl.fixed), 0.20430710, 0.00025], [half('Ag(s) + Cl- = AgCl(s) + e-', { 'Ag(s)': 0, 'AgCl(s)': AgCl }), 0.20430710, 0.00025],
+    [oxygen('H2O'), 1.2291 - 25 * 0.846e-3, 0.0005], [half('H+ + e- = w', { w: H2O / 2 }), 1.2291 - 25 * 0.846e-3, 0.0005], [oxygen('H₂O(l)'), 1.2291 - 25 * 0.846e-3, 0.0005]]) {
+    const cold = rest(couple), warm = cold.edit({ T }), r = warm.solve(), V = r.terminals.left.V, what = couple.equation;
+    near(V - r.phi.at(-1), E, tol, what);
+    near(level(r, couple).at(-1), V, 1e-9, `${what}: level()`); near(level(r, couple, { standard: true }).at(-1) - r.phi.at(-1), E, tol, `${what}: its standard level`);
+    near(traces(structuredClone(r), { definition: warm.definition, levels: [{ half: couple }] }).series.at(-1).y.at(-1), V, 1e-9, `${what}: traces()`);
+    assert.deepEqual(cold.edit({ T: 280 }).edit({ T }).definition, warm.definition, 'one device by any way there');
+  }
+  // a μ° of the page's own, or steam's, stays, and is read as it stands
+  const steam = half('O2 + 4 H+ + 4 e- = 2 H2O(g)', { O2: 0, 'H2O(g)': -228.572e3 }), dev = rest(steam).edit({ T }), r = dev.solve();
+  assert.deepEqual(dev.definition.interfaces['Pt|water'].reactions[0].fixed, steam.fixed); near(level(r, steam).at(-1), r.terminals.left.V, 1e-9, 'steam');
+});
+
 test('Ag/AgCl moves the voltage of zero charge with the device temperature', () => {
   const T = 323.15, { AgAgCl, SHE } = kit;
   const c = { 'H+': 1, 'K+': 999, 'Cl-': 1000 };
@@ -132,6 +152,7 @@ test('Ag/AgCl moves the voltage of zero charge with the device temperature', () 
   // Compare against the same double layer referenced to SHE. A 0.25 mV uncertainty brackets the charge.
   const limits = [0.20430710 - 0.00025, 0.20430710 + 0.00025].map((v) => hydrogen(0.1 + v));
   assert.ok(ag >= Math.min(...limits) && ag <= Math.max(...limits), `Ag/AgCl charge ${ag} vs ${limits}`);
+  near(charge({ E: 0.1, vs: { equation: AgAgCl.equation, fixed: AgAgCl.fixed, at: c } }), ag, 1e-9 * Math.abs(ag), 'the couple written out, its AgCl from the kit');
 });
 
 test('the SHE standard state remains exactly zero at every temperature', () => {

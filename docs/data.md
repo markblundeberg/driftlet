@@ -85,9 +85,11 @@ it. [IAPWS R11-24](https://iapws.org/public/documents/5pjeC/Kw-2024.pdf),
 [Bates and Bower, Eq. 4](https://pmc.ncbi.nlm.nih.gov/articles/PMC4862806/),
 [IUPAC Gold Book](https://goldbook.iupac.org/terms/view/S05917.html).
 
-Use `fixed: { H2O: waterMu0(T) }` for water's μ° in a reaction, or `agAgCl(T).fixed` for the
-Ag/AgCl solids. The kit electrode `AgAgCl` used as a reference reads at the device's temperature
-in this range. Its fields, `IONS` and the number `H2O` give the 25 °C values.
+Among a reaction's `fixed`, liquid water's and silver chloride's μ° go with the ions (`H2O`, `H2O(l)`, `AgCl`, `AgCl(s)`, and `H2O / 2` under any name):
+the table's 25 °C number, the kit's or one typed within 100 J/mol of it, is read at the device's T, by `level()` and `traces()`
+too. Any other solid's or gas's stays as you wrote it, so at another T give its own there (PbO₂'s, say: left at 25 °C's, it
+bends a warm battery's voltage). `waterMu0(T)` and `agAgCl(T).fixed` give the two at a T. The kit electrode `AgAgCl` used
+as a reference reads at the device's temperature in this range. Its fields, `IONS` and the number `H2O` give the 25 °C values.
 
 The aqueous material carries both `T` and `mu0T: T`. A device at a different temperature moves them to
 its own where the piece was made without a `T`, and refuses the material where it was given one. Custom data with `mu0T` different from the device's T still

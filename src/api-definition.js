@@ -76,7 +76,7 @@ import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
 import { semiconductor, SEMICONDUCTORS } from './data.js';
 import { nearest } from './options.js';
 import { bathExcesses, electrodeDisagrees, listToo, stoichiometry } from './definition.js';
-import { ionNamed, referenceAt, T25, T_MAX, T_MIN, waterAt, waterMu0At } from './aqueous-data.js';
+import { fixedAt, ionNamed, referenceAt, T_MAX, T_MIN, waterAt } from './aqueous-data.js';
 import { fig } from './plain-words.js';
 import { ours } from './uncaught.js';
 
@@ -371,13 +371,6 @@ function followed(m, name, T) {
   const mu0T = m.mu0T ?? m.T, move = () => withOwn(follow(m, was, at(T), given), given);
   return !own ? move() : Math.abs(mu0T - T) <= 2 ? { ...move(), mu0T } : m;
 }
-// Liquid water's own μ°, fixed: { H2O }, is at its ions' T: the table's at 25 °C (the kit's H2O, or one typed by hand, within
-// 100 J/mol) or at the T the ions were at moves to the device's, its difference from the table's kept; any other stays.
-function liquidWater(mu, from, T) {
-  if (typeof mu !== 'number' || !(T >= T_MIN && T <= T_MAX && from >= T_MIN && from <= T_MAX)) return mu;
-  const off = (t) => mu - waterMu0At(t), at = Math.abs(off(T25)) < Math.abs(off(from)) ? T25 : from;
-  return at === T || Math.abs(off(at)) > 100 ? mu : waterMu0At(T) + Math.round(1e3 * off(at)) / 1e3; // (rounded, so that every way to a T gives the same number)
-}
 function toDeviceT(def, follows) {
   if (typeof def.T !== 'number') return def;
   let from = null; // (the T water's numbers were at, where they are the table's at the device's now)
@@ -389,9 +382,9 @@ function toDeviceT(def, follows) {
   const out = { ...def, ...(def.materials !== undefined && { materials: all(def.materials) }),
     ...(Array.isArray(def.library) && { library: def.library.map((piece) => (isObj(piece) && isObj(piece.materials) ? { ...piece, materials: all(piece.materials) } : piece)) }) };
   if (from === null) return out;
-  // (an electrode with its offset written beside its couple keeps both: definition.js electrodeDisagrees)
+  // (liquid water's and AgCl's own μ° in a reaction go with the ions'. An electrode with its offset written beside its couple keeps both: definition.js electrodeDisagrees)
   const water = (v) => (Array.isArray(v) ? v.map(water) : !isObj(v) ? v
-    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'fixed' && isObj(x) && x.H2O !== undefined && v.offset === undefined ? { ...x, H2O: liquidWater(x.H2O, from, def.T) } : water(x)])));
+    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'fixed' && isObj(x) && v.offset === undefined ? fixedAt(x, from, def.T) : water(x)])));
   for (const key of ['interfaces', 'contacts', 'ports', 'bulkReactions']) if (out[key] !== undefined) out[key] = water(out[key]);
   return out;
 }

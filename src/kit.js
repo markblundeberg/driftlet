@@ -132,9 +132,9 @@
 // - build, layer, combine, alloy, recorder, injector, photogeneration, recombination: 1.x's, retired:
 //   each throws its 2.0 form.
 import { FARADAY, AVOGADRO, GAS_CONSTANT } from './constants.js';
-import { H2O as WATER_MU25, IONS as ION_TABLE, ionMeant, ionNamed, silverChlorideAt, T25, T_MIN, T_MAX, WATER_EPSR as EPSR25, waterAt, waterMu0At } from './aqueous-data.js';
+import { H2O as WATER_MU25, IONS as ION_TABLE, ionMeant, ionNamed, silverChlorideAt, T25, T_MIN, T_MAX, WATER_EPSR as EPSR25, waterAt, waterFollows, waterMu0At } from './aqueous-data.js';
 import { bernoulli } from './kernels/bernoulli.js';
-import { equationTerms, levelOf } from './level.js';
+import { coupleAt, equationTerms, levelOf } from './level.js';
 import { ownerOf } from './api.js';
 import { mergeLibrary } from './api-definition.js';
 import { powr } from './pow.js';
@@ -580,14 +580,16 @@ export function half(equation, fixed) {
   return fixed === undefined ? { equation } : { equation, fixed: { ...fixed } };
 }
 
-// A result's charges from its device, where it knows it (api.js ownerOf): a species at μ̄ = 0 exactly
+// What level() reads of a result's device, where it knows it (api.js ownerOf): T, whether its water follows T, and the charges, since a species at μ̄ = 0 exactly
 // (an equilibrium cell's ion at a wire at 0 V) shows no charge on the result itself
-const zCache = new WeakMap();
-function deviceCharges(device) {
-  if (!device) return undefined;
-  let z = zCache.get(device);
-  if (!z) zCache.set(device, (z = new Map(device.definition.species.map((sp) => [sp.name, sp.z]))));
-  return (name) => z.get(name);
+const known = new WeakMap();
+function factsOf(device) {
+  if (!device) return {};
+  if (!known.has(device)) {
+    const def = device.definition, z = new Map(def.species.map((sp) => [sp.name, sp.z]));
+    known.set(device, { T: def.T, water: waterFollows(def), zOf: (name) => z.get(name) });
+  }
+  return known.get(device);
 }
 /**
  * The electron voltage −μ̄_e/F per node at which a couple is in equilibrium with the local
@@ -603,7 +605,8 @@ export function level(r, reaction, opts) {
   const { standard = false } = opts ?? {};
   need(typeof standard === 'boolean', `level: standard is true (every species at its reference concentration: the standard level) or false, got ${standard}`);
   const device = isObj(r) ? ownerOf(r)?.device : undefined;
-  return levelOf(r, reaction, standard, deviceCharges(device), device?.definition.T);
+  const { T, water, zOf } = factsOf(device);
+  return levelOf(r, water ? coupleAt(reaction, T) : reaction, standard, zOf, T);
 }
 
 // --- the Goldman–Hodgkin–Katz current of an ion at unit permeability (1.x's src/channels.js)

@@ -5,7 +5,7 @@
 // definition's); without it, or for a name it doesn't know, the charge is read from the result.
 import { FARADAY } from './constants.js';
 import { stoichiometry, electrodeDisagrees } from './definition.js';
-import { referenceAt } from './aqueous-data.js';
+import { fixedAt, referenceAt } from './aqueous-data.js';
 import { KitError, need, isObj, num } from './kit-error.js';
 
 // --- half-reactions and their levels (1.x's src/equation.js half() and level(), taking a result)
@@ -39,6 +39,9 @@ function chargeOf(r, name) {
   need(!finite || !charged, `level: '${name}' is at μ̄ = 0 exactly wherever it is, so this result can't show its charge (V = μ̄/(zF) = 0 for any z), and the half-reaction's charge balance can't be checked`);
   return 0;
 }
+
+/** A couple as a device at T reads it whose water is the library's: its H2O and AgCl there (fixedAt). A kit electrode is levelOf's own. */
+export const coupleAt = (half, T) => (isObj(half?.fixed) && half.offset === undefined ? { ...half, fixed: fixedAt(half.fixed, T, T) } : half);
 
 export function levelOf(r, reaction, standard, zOf, T = undefined) {
   need(isObj(r) && isObj(r.mu) && isObj(r.V) && isObj(r.Vstd) && r.x?.length > 0, 'level(r, half): r is a result of a 2.0 device (a solve, an advance, …), whose mu, V and Vstd it reads');

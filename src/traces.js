@@ -20,9 +20,9 @@
 // - A region's band is its nodes' extent in r (r.region, r.x); doubled interface nodes share an x,
 //   so a step draws as a vertical line.
 
-import { referenceAt } from './aqueous-data.js';
+import { referenceAt, waterFollows } from './aqueous-data.js';
 import { ownerOf, fromAnotherCopy, anotherCopy } from './api.js';
-import { levelOf } from './level.js';
+import { coupleAt, levelOf } from './level.js';
 import { KitError, need, isObj, options } from './kit-error.js';
 
 const finite = (a) => {
@@ -54,14 +54,14 @@ export function padded(lo, hi) {
 const cache = new WeakMap();
 function layoutOf(def) {
   return {
-    T: def.T,
+    T: def.T, water: waterFollows(def),
     species: def.species.map((s) => ({ name: s.name, z: s.z })),
     regions: def.regions.map((g) => ({ name: g.name, material: g.material, ...(g.grade !== undefined ? { graded: true } : {}) })),
   };
 }
 const isResult = (r) => isObj(r) && Array.isArray(r.x) && isObj(r.V);
 
-// The device behind a result: { T, species, regions }, the regions with their extents in r.
+// The device behind a result: { T, water (whether it follows T), species, regions }, the regions with their extents in r.
 function deviceOf(fn, r, definition) {
   need(isObj(r), `${fn}: r is a result of a 2.0 device (a solve, an advance or a carry)`);
   need(r.ok !== false, `${fn}: the ${r.kind} failed, so it has no state to draw: ${r.reason}`);
@@ -87,7 +87,7 @@ function deviceOf(fn, r, definition) {
     if (r.x[g] < ext[k][0]) ext[k][0] = r.x[g];
     if (r.x[g] > ext[k][1]) ext[k][1] = r.x[g];
   }
-  return { T: lay.T, species: lay.species, regions: lay.regions.map((g, k) => ({ ...g, x0: ext[k][0], x1: ext[k][1] })) };
+  return { T: lay.T, water: lay.water, species: lay.species, regions: lay.regions.map((g, k) => ({ ...g, x0: ext[k][0], x1: ext[k][1] })) };
 }
 
 /**
@@ -236,7 +236,7 @@ export function traces(r, opts) {
   // labels give the fixed μ.
   const fixedOf = (lv) => Object.entries(lv.half.fixed ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const keyOf = (lv) => `${lv.half.equation}\u0000${JSON.stringify(fixedOf(lv))}`;
-  const resolved = levels.map((lv) => ({ ...lv, half: referenceAt(lv.half, dev.T) }));
+  const resolved = levels.map((lv) => ({ ...lv, half: referenceAt(dev.water ? coupleAt(lv.half, dev.T) : lv.half, dev.T) }));
   const couples = [...new Set(resolved.map(keyOf))];
   const shared = (lv) => couples.some((c) => c !== keyOf(lv) && c.startsWith(`${lv.half.equation}\u0000`));
   const kJ = (mu) => `${+(mu / 1e3).toPrecision(6)} kJ/mol`;
