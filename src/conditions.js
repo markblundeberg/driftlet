@@ -15,8 +15,7 @@
 // bulk Debye length at the layer's ε (a thin cell: 3.0% at λ_D/d = 0.48, 51% at 1.9;
 // tanh's −3.07% and −51.7%; at larger drops less, the tail the same and the charge larger). Refused
 // past reach 1e-2 (d < 2.65 λ_D) by name. A held current can thin the bulk, the layers taking its
-// ions (a low-salt cell at 3e-5 A/m² takes its NaCl from 1 to 0.09 mol/m³ in 5000 s), and
-// both refusals name the edge's ions.
+// ions, and both refusals name the edge's ions.
 //
 // And Debye–Hückel's (statistics.js): its dilute branch folds where Δ = 2κ − Q f′ Σ z⁴c reaches 0, and
 // past the fold a level has no composition on it. A state is refused within DH_MARGIN of the fold
@@ -35,8 +34,7 @@
 // cautions reports each model's worst node past either, never refuses.
 // (i) and (ii) don't bound a resolved layer's non-neutrality (its unipolarity): DH is the weak-coupling limit of a
 // unipolar fluid too (test/statistics-seams.test.js has the algebra). Against the one-loop self-energy of a point ion in the
-// layer's own profile (−∇²G + κ²(x)G = 4πℓ_Bδ, by a transverse Fourier transform and 1D Green's
-// functions: test/statistics-seams.test.js), the local −z²ℓ_Bκ(x)/2 stays within 11% through
+// layer's own profile, solved there, the local −z²ℓ_Bκ(x)/2 stays within 11% through
 // Gouy–Chapman layers up to an 8 V_T drop, the local Debye length shrinking as the ions crowd
 // (λ_local·|∇ln I| ≤ √2 in Gouy–Chapman). What is larger than that 11% is the wall itself, which no statistics here carries: screened from one side only, a point
 // ion's DH energy at contact is 2/3 of the bulk's whether or not the wall is charged, and an image
