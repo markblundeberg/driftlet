@@ -280,12 +280,12 @@ import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
 import { bath, aqueous, IONS } from 'driftlet/kit';
 
 const T = 298.15, still = 100e-6, ions = ['Na+', 'Cl-'], salt = (c) => ({ 'Na+': c, 'Cl-': c });
-const lib = aqueous(ions, { epsr: 0 }); // strictly neutral
+const water = aqueous(ions, { epsr: 0 }); // strictly neutral
 // 1 M of fixed anions, ions a tenth as fast as in water: near a Nafion's, chosen
-lib.materials.membrane = { epsr: 0, species: Object.fromEntries(ions.map((s) => [s, { ...lib.materials.water.species[s], D: IONS[s].D / 10 }])) };
+const membrane = aqueous(ions, { material: 'membrane', epsr: 0, D: Object.fromEntries(ions.map((s) => [s, IONS[s].D / 10])) });
 const dev = compile({
   T,
-  library: [lib],
+  library: [water, membrane],
   regions: [
     { name: 'dilute', material: 'water', length: still }, // the still water beside the membrane; the stirred salts are the baths
     { name: 'membrane', material: 'membrane', length: 180e-6, fixedCharge: -1000 * FARADAY }, // C/m³

@@ -93,6 +93,34 @@ test('a piece made without a T holds its table\'s numbers at the device\'s; one 
   }
 });
 
+test('a gas\'s μ° in a piece of its own is held to its temperature as one in the library\'s piece is; ions copied into a membrane are said to be 25 °C\'s', async () => {
+  const { compile: compile2 } = await import('../src/index.js'), { aqueous, bath, statusLine } = await import('../src/kit.js');
+  const G = 16.4e3, S = 28.1e3 / 298.15, c = { 'Na+': 100, 'Cl-': 100 }, warm = 310.15; // O₂(aq): G° 16.4 and G° − H° 28.1 kJ/mol (Wagman et al.)
+  const gas = (mu0, more) => ({ species: [{ name: 'O2', z: 0, cRef: 1000 }], materials: { water: { ...more, species: { O2: { D: 2e-9, mu0 } } } } });
+  const pool = (T, ...pieces) => compile2({ T, library: [aqueous(Object.keys(c), { epsr: 0 }), ...pieces].reverse(), regions: [{ name: 'w', material: 'water', length: 1e-3, c0: { ...c, O2: 0.1 } }],
+    contacts: { left: { phi: 'uncharged', species: { O2: { type: 'equilibrium', mu: 0 } } }, right: bath(c, { reference: 'phi', sealed: ['O2'] }) } }); // (O₂ at 1 bar)
+  for (const T of [warm, 283.15]) assert.throws(() => pool(T, gas(G)), new RegExp(`its data are for 298\\.15 K and the device is at ${T} K: the μ° of O2 doesn't move with T as the library's do.*mu0T: ${T} beside its species`));
+  // given at T, and said so, it runs, compiled there or edited: 1.06 mol/m³ in water at 37 °C (Battino, 1983)
+  const at = G + (warm - 298.15) * S, cool = pool(298.15, gas(G));
+  for (const dev of [pool(warm, gas(at, { mu0T: warm })), cool.edit({ T: warm, 'materials/water/mu0T': warm, 'materials/water/species/O2/mu0': at })]) { const r = dev.solve(); assert.ok(Math.abs(r.c.O2[0] / 1.06 - 1) < 0.1, `${r.c.O2[0]}`); assert.deepEqual(r.warnings, []); }
+  assert.throws(() => cool.edit({ T: warm }), /the μ° of O2 doesn't move/); assert.equal(pool(300, gas(G)).definition.materials.water.mu0T, 298.15); pool(warm, gas(0));
+  // a membrane of 20 mol/m³ of fixed anions between two baths: Donnan's −(RT/F)·asinh(X/2c), with its ions the library's at T
+  const X = 20, donnan = (T, ions) => { const lib = aqueous(Object.keys(c), { epsr: 0 }), piece = ions ? { species: [], materials: { membrane: { epsr: 0, species: ions(lib.materials.water.species) } } } : aqueous(Object.keys(c), { epsr: 0, material: 'membrane' });
+    return compile2({ T, library: [lib, piece], regions: ['water', 'membrane', 'water'].map((material, k) => ({ name: 'amb'[k], material, length: 1e-6, ...(k === 1 && { fixedCharge: -X * FARADAY }) })), contacts: { left: bath(c, { reference: 'phi' }), right: bath(c, { reference: 'phi' }) } }).solve(); };
+  const off = (r, T) => r.phi[r.region.indexOf(1) + 1] - r.phi[0] + ((GAS_CONSTANT * T) / FARADAY) * Math.asinh(X / 200), copy = (s) => structuredClone(s), code = (r) => r.warnings.map((w) => `${w.code}${w.note ? ', a note' : ''}`);
+  for (const T of [283.15, warm]) {
+    const copied = donnan(T, copy), made = donnan(T), above = donnan(T, (s) => Object.fromEntries(Object.entries(s).map(([n, p]) => [n, { ...p, mu0: p.mu0 + 2e3 }])));
+    assert.ok(Math.abs(off(made, T)) < 1e-6 && Math.abs(off(copied, T)) > 1e-3, `${off(made, T)}, copied ${off(copied, T)} V`); assert.deepEqual([code(made), code(copied)], [[], ['definition.mu0T']]);
+    assert.deepEqual(code(above), ['definition.mu0T']); assert.match(above.warnings[0].fix, /your step, over the numbers of aqueous\(names, \{ T: /); // (and one step above the copy)
+    assert.match(statusLine(copied), /across a boundary between materials.*used for membrane are for 298\.15 K/); assert.match(copied.warnings[0].fix, /aqueous\(names, \{ material: 'membrane' \}\)/);
+  }
+  assert.deepEqual([code(donnan(298.15, copy)), code(donnan(300, copy)), code(donnan(warm, () => ({ 'Na+': { D: 1e-9, mu0: -5e3 }, 'Cl-': { D: 1e-9, mu0: 0 } })))], [[], ['definition.mu0T, a note'], []]);
+  // both materials by hand, an oil 5 kJ/mol above the table's numbers in the water: the step is its writer's at any T, and nothing is said
+  const { species, materials: { water } } = aqueous(Object.keys(c), { epsr: 0 }), step = (by) => ({ epsr: 0, species: Object.fromEntries(Object.entries(water.species).map(([n, p]) => [n, { ...p, mu0: p.mu0 + by }])) });
+  const film = compile2({ T: warm, species, materials: { water: step(0), oil: step(5e3) }, regions: ['water', 'oil', 'water'].map((material, k) => ({ name: 'amb'[k], material, length: 1e-6 })), contacts: { left: bath(c, { reference: 'phi' }), right: bath(c, { reference: 'phi' }) } }).solve();
+  assert.deepEqual(code(film), []); assert.ok(Math.abs(film.c['Na+'][film.region.indexOf(1) + 1] / (100 * Math.exp(-5e3 / (GAS_CONSTANT * warm))) - 1) < 1e-6);
+});
+
 test('a number the writer gave stays through edits of T, though it equals the table\'s at some T on the way', async () => {
   const { aqueous, bath, trap, ohmic } = await import('../src/kit.js');
   const { compile } = await import('../src/index.js');

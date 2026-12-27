@@ -41,7 +41,10 @@ moving and each you gave, changed or added staying as written (`data.own` lists 
 table's at some temperature stays too). Liquid water's own μ°, `fixed: { H2O }`, goes with
 its ions, however their piece was made: the 25 °C value is read as the device's `T`'s.
 `dev.edit({ T })` moves every piece that was at the device's `T`, made with one or not. A μ° of your own that isn't 0 (a dissolved
-gas's) was worked out at one temperature: with one in it a piece moves by 2 K at most, and further on it's refused until you remake it.
+gas's) was worked out at one temperature: with one in it, or in a piece of yours beside it for the same material, a piece moves
+by 2 K at most, and further on it's refused until you give that μ° at the new T, with `mu0T: T` beside it. Ions' numbers copied
+into a material of your own, or put a step above, stay 25 °C's (`definition.mu0T` says so where they matter): write a membrane or a pore as
+`aqueous(names, { material: 'membrane', D })`, which follows.
 Read a piece's numbers in a formula of your own only from one made at that `T`.
 - each D by Stokes–Einstein, $`D\eta/T`$ held at its 25 °C value. Water's viscosity comes from
   Korson, Drost-Hansen and Millero's fit (J. Phys. Chem. 73, 34, 1969), within 0.1% of IAPWS 2008

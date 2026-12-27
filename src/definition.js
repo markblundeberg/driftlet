@@ -44,7 +44,7 @@
 //
 // Units are 1.x's: SI, μ in J/mol, V in volts, fixed charge in C/m³.
 import { FARADAY, GAS_CONSTANT, EPS0, AVOGADRO } from './constants.js';
-import { referenceAt } from './aqueous-data.js';
+import { IONS, ionNamed, referenceAt, T25, T_MAX, T_MIN, waterAt } from './aqueous-data.js';
 import { KIND, rkConvex, excessAt, dhCompositionAdmissible } from './statistics.js';
 import { diffuseLayer, diffuseScratch, diffuseUnits } from './diffuse.js';
 import { buildGrid, applyGeometry, crossSection, defaultSpacing, gridGiven, unsized } from './grid.js';
@@ -1603,8 +1603,11 @@ function dataTemperature(mat, name, path, T, defaulted) {
   // which throws)
   const call = mat.data?.semiconductor === undefined ? null
     : `semiconductor('${mat.data.semiconductor}', { T: ${T}${name === mat.data.semiconductor ? '' : `, material: '${name}'`} })`;
+  // (the library's water, 0 to 50 °C, moves with T unless it holds a μ° that isn't its own: whose, and what to write)
+  const table = (n) => ionNamed(n) && waterAt([n], mat.T).species[n].mu0, own = mat.data?.solvent === 'water' && mat.data.T === 'device' && T >= T_MIN && T <= T_MAX ? Object.entries(mat.species ?? {}).filter(([n, p]) => p?.mu0 && p.mu0 !== table(n)).map(([n]) => n) : [];
   need(false, `${path}: its data are for ${mat.T} K and the device is at ${T} K${defaulted ? ' (the default, as the definition gives no T)' : ''}: ` +
-    (call ? `make the material at ${T} K (${call} applies its temperature laws to n_i, the gap and the mobilities; in an edit, dev.edit({ T: ${T}, 'materials/${name}': ${call}.materials${/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`} }))` : `give the material its data for ${T} K and T: ${T}`) +
+    (call ? `make the material at ${T} K (${call} applies its temperature laws to n_i, the gap and the mobilities; in an edit, dev.edit({ T: ${T}, 'materials/${name}': ${call}.materials${/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`} }))` : own.length ? `the μ° of ${own.join(', ')} doesn't move with T as the library's do, and is taken for ${mat.mu0T ?? mat.T} K's: give it for ${T} K, and say so with mu0T: ${T} beside its species (in an edit, dev.edit({ T: ${T}, 'materials/${name}/mu0T': ${T}, 'materials/${name}/species/${own[0]}/mu0': … }))`
+      : `give the material its data for ${T} K and T: ${T}`) +
     `, or give the device T: ${mat.T}`);
 }
 
@@ -1782,7 +1785,7 @@ export function normalize(def, cells = null) {
     // carriesPressure. A solvent that alone takes room under epsr > 0 keeps its store's level: there the
     // pressure's share would be the Maxwell stress's too, and mixtureEnds refuses what would read it)
     if (ms) ms.pressure = ms.closure.total === null && !(epsr > 0);
-    materials.push({ name, epsr, present, D, mu0, cRef, band, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }), ...(mat.mu0T !== undefined && { mu0T: mat.mu0T }) });
+    materials.push({ name, epsr, present, D, mu0, cRef, band, ...(phiFree && { phiFree }), ...stats, ...(ms && { ms }), ...(mat.mu0T !== undefined ? { mu0T: mat.mu0T } : copied(mat, species)) });
   }
 
   // (a port's terminal species may live only in its outside phase: an electrode's carrier)
@@ -2397,6 +2400,16 @@ function neutralContacts(ends, { species, reactions, ports, grid }) {
 // each such place (1.x's, src/device.js; docs/data.md). Where they cancel, nothing: a pump or a channel
 // moving the same ions between compartments of one water, a bath of the end's own material, SRH and
 // Auger in a semiconductor (which gives no mu0T). A graded region's μ° are the grade's, not compared.
+// A material that states no T and holds ions' μ° straight from the library's 25 °C table (a membrane's copied from the water's), or all of two or
+// more one step from it (an oil's, over the water's), has those for 25 °C: copied, by species. They count only where such numbers alone are read:
+// a μ° its writer set beside one (a couple's E°, a step from water written by hand) is as they meant it at T.
+function copied(mat, species) {
+  if (mat.T !== undefined) return {};
+  const step = species.map(({ name }) => { const mu0 = mat.species[name]?.mu0, at = IONS[ionNamed(name)]?.mu0; return mu0 && at !== undefined ? mu0 - at : NaN; });
+  const own = step.map((d, i) => d === 0 || step.some((e, j) => j !== i && Math.abs(e - d) < 1e-6));
+  return own.includes(true) ? { mu0T: T25, copied: own, stepped: !step.includes(0) } : {};
+}
+const CROSSING = ' (a species passing between two materials)';
 // (a couple's E° moves by some 2.5 mV a kelvin at most, ferrocyanide's: within MU0_NEAR of T, by under VISIBLE_VOLTS)
 const MU0_NEAR = 1e3 * VISIBLE_VOLTS / 2.5;
 function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths }) {
@@ -2406,6 +2419,7 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
     const reads = [];
     // (Σν·μ° over its participants in this material, against rounding of its terms)
     const net = (terms) => {
+      if (m.copied && terms.some(([i]) => m.mu0[i] !== 0 && !m.copied[i])) return false;
       let sum = 0, scale = 0;
       for (const [i, nu] of terms) (sum += nu * m.mu0[i]), (scale += Math.abs(nu * m.mu0[i]));
       return Math.abs(sum) > 1e-9 * scale + 1e-6;
@@ -2418,7 +2432,7 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
       const mine = (t) => (t.plane ? t.plane === 'edge' : mats[t.side === 'left' ? 0 : 1] === k);
       (face.reactions ?? []).forEach((rx, j) => !switchedOff(rx) && net(rx.nu.filter(mine).map((t) => [t.i, t.nu])) && reads.push(`${facePaths[f]}.reactions[${j}]`));
       const [mA, mB] = mats.map((q) => materials[q]);
-      if (mats[0] !== mats[1] && !mA.conductor && !mB.conductor && (face.links ?? []).some((l, i) => l !== 'blocked' && !switchedOff(l) && mA.present[i] && mB.present[i] && mA.mu0[i] !== mB.mu0[i])) reads.push(`${facePaths[f]} (a species passing between two materials)`);
+      if (mats[0] !== mats[1] && !mA.conductor && !mB.conductor && (face.links ?? []).some((l, i) => l !== 'blocked' && !switchedOff(l) && mA.present[i] && mB.present[i] && mA.mu0[i] !== mB.mu0[i] && (!m.copied || (m.copied[i] && [mA, mB].some((q) => q.mu0T !== undefined && q.mu0T !== m.mu0T))))) reads.push(`${facePaths[f]}${CROSSING}`);
     });
     ports.forEach((port, q) => {
       if (regions[port.region].material !== k) return;
@@ -2429,8 +2443,8 @@ function mu0Warnings({ T, materials, regions, faces, ports, reactions, facePaths
     out.push({
       code: 'definition.mu0T', where: `materials.${m.name}`, material: m.name, mu0T: m.mu0T, T, reads,
       ...(Math.abs(m.mu0T - T) <= MU0_NEAR && { note: true }),
-      message: `Reaction constants and electrode potentials are off, often by tenths of a millivolt per kelvin: the standard potentials used for ${m.name} are for ${m.mu0T} K, and the device is at ${T} K.`,
-      fix: `Give ${m.name} mu0 for ${T} K, with mu0T: ${T}.`,
+      message: `${reads.every((x) => x.endsWith(CROSSING)) ? 'Voltages and amounts across a boundary between materials' : 'Reaction constants and electrode potentials'} are off, often by tenths of a millivolt per kelvin: the standard potentials used for ${m.name} are for ${m.mu0T} K, and the device is at ${T} K.`,
+      fix: `Give ${m.name} mu0 for ${T} K, with mu0T: ${T}${!m.copied ? '' : m.stepped ? ` (your step, over the numbers of aqueous(names, { T: ${T} }))` : ` (the library's: aqueous(names, { material: '${m.name}' }) follows T)`}.`,
       detail: `materials.${m.name}: its μ° are for ${m.mu0T} K, but the device is at ${T} K, and ${reads.slice(0, 3).join(', ')}${reads.length > 3 ? ` and ${reads.length - 3} more` : ''} ${reads.length > 1 ? 'read' : 'reads'} them: ` +
         // (not "the constants are 298.15 K's": K = e^(−ΔG°/RT) is that ΔG° read at the device's T,
         // Kw at 37 °C 3.5e-14, neither 25 °C's 1.01e-14 nor 37 °C's own; 1.x's wording)
