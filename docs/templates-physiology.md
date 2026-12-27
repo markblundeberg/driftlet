@@ -4,8 +4,9 @@ A cell's resting potential, the squid axon's channels clamped and let go, and sp
 device that runs and prints its check. The other templates: [semiconductors](templates-semiconductors.md),
 [electrochemistry](templates-electrochemistry.md) (ion-exchange membranes are there).
 
-The definitions are plain data, as the [device reference](device.md) describes, and the helpers are
-the [kit](kit.md)'s. A rate or a barrier that was measured has its source in a comment; the rest (sizes, dopings,
+A channel's conductance follows its gates, or an `edit` between two calls, never a waveform, so a synapse that opens for a
+millisecond is two edits of its port. `hodgkinHuxley({ T })`'s gates are made at that T: a page that changes the temperature
+makes them again in the same edit. A rate or a barrier that was measured has its source in a comment; the rest (sizes, dopings,
 lifetimes, lamps, rates without one) are chosen to show the effect.
 
 On a page, keep a line for what can't be trusted: `status.textContent = statusLine(r)`
@@ -112,7 +113,7 @@ while (s.time < 10e-3 - 1e-9) {
 }
 const peak = na.indexOf(Math.min(...na)), EK = VT * Math.log(out['K+'] / inside['K+']);
 console.log(`I_Na peaks ${(t[peak] * 1e3).toFixed(2)} ms into the step, ${(na[peak] * 0.1).toFixed(2)} mA/cm²`); // => 0.72 ms, -1.48
-console.log(`g_K after 10 ms: ${((k.at(-1) / (step - EK)) * 0.1).toFixed(2)} mS/cm²`); // => 21.09 (n is nearly at rest: HH's g n∞⁴ is a little over)
+console.log(`g_K after 10 ms: ${((k.at(-1) / (step - EK)) * 0.1).toFixed(2)} mS/cm²`); // => 21.09 (n has nearly settled: HH's g n∞⁴ is a little over)
 ```
 
 The run reads each channel off a chain of short advances, each result's
@@ -171,7 +172,8 @@ A separate integration of Hodgkin and Huxley's four equations gives these thresh
 second kick. **In the squid's equations potassium does most of the blocking at 4 to 7 ms, not sodium's
 inactivation, the usual first explanation.** At 6 ms the threshold is about 200 µA/cm² as the spike left it,
 121 with h (sodium's inactivation) put back, 39 with n (potassium's gate), 25 with both, against 9 at rest.
-Both count, so name both. By 16 ms the second kick is easier than the first, the membrane swinging back past
+Both count, so name both, and a third: from 4 to 8 ms the membrane also sits some 8 mV below its rest, further
+from firing. It's why a spike on an axon can't turn back: the stretch it has just left won't fire again yet. By 16 ms the second kick is easier than the first, potassium's gate having dipped just under
 its rest. "None" is up to the kick you stop at: there's no sharp end to the refractory period, and a late
 spike can be a small one, so the 0 mV that counts as firing is a choice to state.
 
@@ -222,9 +224,9 @@ const V = run.trace.probes[0]; // V_m: φ in the cytoplasm, the bath's at 0
 console.log(`before the stimulus ${(1e3 * V[399]).toFixed(1)} mV, peak ${(1e3 * Math.max(...V)).toFixed(1)} mV`); // => -61.8, 12.7
 ```
 
-With `hh.species` in place of `ghk` (the linear channels) the same cell rests at −61.4 mV and peaks
-at 38.2 mV. `promise: false` (as in the axon below) runs this in a fifth of the factorizations, at
-its per-step accuracy: with the promise at rtol 1e-6 the GHK cell rests at −61.9 mV and peaks at
+With `hh.species` in place of `ghk` (the linear channels) the same cell reads −61.4 mV there and peaks
+at 38.2 mV. (Both are 20 ms from a cold start, not yet at rest: after a second, −62.6 mV and −62.5.) `promise: false` (as in the axon below) runs this in a fifth of the factorizations, at
+its per-step accuracy: with the promise at rtol 1e-6 the GHK cell reads −61.9 mV and peaks at
 12.7 (the linear one −61.5 and 38.2).
 
 ## an action potential travelling along an axon
@@ -232,12 +234,12 @@ its per-step accuracy: with the promise at rtol 1e-6 the GHK cell rests at −61
 Here x runs along the axon: the axoplasm is one region, and the membrane a port spanning it, a
 capacitance and gated channels to an outside given as the port's `bath` (its V is then the
 outside's $`\phi`$; [a membrane through a window](terminals.md#a-membrane-through-a-window-gated-channels)).
-`hodgkinHuxley({ T })` writes HH's channels per area of membrane, and a port's conductances are per
-volume, so each `G` is times `area`, the membrane per volume, 2/a. Cable theory isn't put in; it
+A port's conductances are per volume, so `hodgkinHuxley({ T, area })` takes `area`, the membrane per volume, 2/a, and
+writes HH's channels times that (without it they're per area of membrane). Cable theory isn't put in; it
 comes out of the ions' drift. `ports.membrane.Vm[j]` and `ports.membrane.gates[name][j]` give the
 membrane at each node. Both ends are sealed, and the stimulus is a second port injecting K⁺ near
-one end: A/m² of the axon's cross-section, shared over its window (so a thinner axon, with more membrane to its
-volume, needs it as $`1/a`$). A myelinated axon is
+one end: A/m² of the axon's cross-section, shared over its window (a thinner axon, with more membrane to its
+volume, needs more, as $`1/\sqrt a`$, and a longer run: the speed goes as $`\sqrt a`$). A myelinated axon is
 one region with several ports, each with its `window`, an internode's just a small capacitance
 ([an axon in parts](#one-axon-several-ports-a-stretch-with-its-sodium-channels-blocked)).
 
@@ -256,7 +258,7 @@ const outside = { 'Na+': 50 * Math.exp(0.05 / VT), 'K+': 400 * Math.exp(-0.077 /
 // One D for the small ions, giving HH's 35.4 Ω·cm.
 const D = 1 / 0.354 / ((FARADAY * FARADAY) / (GAS_CONSTANT * T)) / (50 + 400 + 52.5);
 const sp = (d) => ({ D: d, mu0: 0 });
-const hh = hodgkinHuxley({ T }), area = 2 / a; // m² of membrane per m³ of axoplasm
+const area = 2 / a, hh = hodgkinHuxley({ T, area }); // m² of membrane per m³ of axoplasm
 const axon = (h) => compile({
   T,
   species: [{ name: 'Na+', z: 1, cRef: 1000 }, { name: 'K+', z: 1, cRef: 1000 }, { name: 'Cl-', z: -1, cRef: 1000 }, { name: 'A-', z: -1, cRef: 1000 }],
@@ -264,8 +266,7 @@ const axon = (h) => compile({
   regions: [{ name: 'axon', material: 'axoplasm', length: 0.06, c0: inside }], // no contacts: both ends sealed
   ports: {
     membrane: {
-      region: 'axon', V: 0, area, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: outside, reference: 'phi' }, gates: hh.gates,
-      species: Object.fromEntries(Object.entries(hh.species).map(([ion, link]) => [ion, { ...link, G: link.G * area }])),
+      region: 'axon', V: 0, area, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: outside, reference: 'phi' }, gates: hh.gates, species: hh.species,
     },
     stim: { region: 'axon', window: [0, 1e-3], terminal: 'K+', species: { 'K+': { type: 'conductance', G: 1e6 } }, I: 0 }, // a pipette
   },
@@ -302,10 +303,10 @@ const T = 291.65, VT = (GAS_CONSTANT * T) / FARADAY, a = 238e-6, area = 2 / a, L
 const inside = { 'Na+': 50, 'K+': 400, 'Cl-': 52.5, 'A-': 397.5 }; // mM
 const outside = { 'Na+': 50 * Math.exp(0.05 / VT), 'K+': 400 * Math.exp(-0.077 / VT), 'Cl-': 52.5 * Math.exp(0.054387 / VT) };
 const D = 1 / 0.354 / ((FARADAY * FARADAY) / (GAS_CONSTANT * T)) / (50 + 400 + 52.5), sp = (d) => ({ D: d, mu0: 0 });
-const hh = hodgkinHuxley({ T });
+const hh = hodgkinHuxley({ T, area });
 const membrane = (window, open = 1) => ({ // `open`: the share of Na⁺ channels left working
   region: 'axon', window, V: 0, area, capacitance: { C: 0.01, zeroCharge: 0 }, bath: { c: outside, reference: 'phi' }, gates: hh.gates,
-  species: Object.fromEntries(Object.entries(hh.species).map(([ion, link]) => [ion, { ...link, G: link.G * area * (ion === 'Na+' ? open : 1) }])),
+  species: { ...hh.species, 'Na+': { ...hh.species['Na+'], G: hh.species['Na+'].G * open } },
 });
 const axon = (length, open) => compile({
   T,
@@ -333,5 +334,52 @@ place: a 20 mm stretch passes the spike with 34% of its channels open and stops 
 passes it at 30% and not at 20%, and 5 mm with none at all is jumped, the current from the live side
 reaching across (this axon's length constant is some 7 mm). So a block needs a dose and a length, which is
 the slip to avoid: channels shut isn't a spike stopped. The length scales as $`\sqrt a`$: by that rule 20 mm
-here is under 1 mm on a fibre 1 µm across. (Give a share of none as a small one: a conductance of 0 is
-refused.)
+here is under 1 mm on a fibre 1 µm across.
+
+## a passive dendrite
+
+A branch without spikes is the same port with one leak in place of the gated channels: a voltage made in one place fades along
+it, within the length constant $`\lambda = \sqrt{aR_m/2R_i}`$ (0.8 mm here), and builds up over the membrane's
+$`\tau = R_mC`$. A synapse is a second port one cell wide, at `I: 0` while it's idle, and a cell body a third, of the same wall,
+over the first cell: where ports overlap, their conductances and capacitances add.
+
+```js
+import { compile, units, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { bath } from 'driftlet/kit';
+
+const T = 310.15, RT = GAS_CONSTANT * T, VT = RT / FARADAY;
+const a = 1e-6, L = 2e-3, Ri = 1.5, Rm = 2, C = units.uFperCm2(1); // radius, length, m; 150 Ω·cm, 20 kΩ·cm², 1 µF/cm², textbook values
+const E = -0.065, c = 140, h = L / 100, x0 = L / 2; // the leak's reversal potential, V; mM of K⁺ inside; a cell of the grid and the synapse's place, m
+const lambda = Math.sqrt((a * Rm) / (2 * Ri)), tau = Rm * C, section = Math.PI * a * a;
+const outside = { 'K+': c * Math.exp(E / VT), 'A-': c * Math.exp(E / VT) }; // K⁺ outside that puts its Nernst potential at E
+const wall = (area) => ({ region: 'dendrite', V: 0, area, capacitance: { C, zeroCharge: 0 }, bath: { c: outside, reference: 'phi' },
+  species: { 'K+': { type: 'conductance', G: area / Rm } } }); // area: membrane per volume, 1/m; G: S/m² of membrane times that
+const dev = compile({
+  T,
+  species: [{ name: 'K+', z: 1, cRef: 1000 }, { name: 'A-', z: -1, cRef: 1000 }],
+  // K⁺ carries all the current, its D from Ri. The anions stay put (D: 0): with ones that move, solve() is hours on, the salt redistributed.
+  materials: { cytoplasm: { epsr: 0, species: { 'K+': { D: RT / (FARADAY ** 2 * c * Ri), mu0: 0 }, 'A-': { D: 0, mu0: 0 } } } },
+  regions: [{ name: 'dendrite', material: 'cytoplasm', length: L, c0: { 'K+': c, 'A-': c } }],
+  ports: {
+    membrane: wall(2 / a),
+    synapse: { region: 'dendrite', window: [x0 - h / 2, x0 + h / 2], terminal: 'K+', species: { 'K+': { type: 'conductance', G: 1e6 } }, I: 0 },
+  },
+  contacts: { left: bath({ 'K+': c, 'A-': c }, { reference: 'phi', I: 0 }) }, // an electrode, to listen or to drive; the far end sealed
+  grid: { hmin: h / 40, hmax: h }, // fine at the ends, for the cell body below
+});
+const rest = dev.solve(), I = 100e-12 / section; // 100 pA
+const on = dev.solve({ from: rest, I: { left: I } }), rise = on.phi.map((v) => v - E); // V, along the dendrite
+const Rin = (Ri * lambda) / Math.tanh(L / lambda) / section;
+console.log(`rest ${(1e3 * rest.phi[0]).toFixed(1)} mV; ${(rise[0] / 100e-12 / 1e6).toFixed(0)} MΩ at the electrode, cable theory ${(Rin / 1e6).toFixed(0)}`); // => -65.0 mV, 396 MΩ, 396
+console.log(`the far end moves ${(100 * rise.at(-1) / rise[0]).toFixed(1)}% as much, 1/cosh(L/λ) ${(100 / Math.cosh(L / lambda)).toFixed(1)}`); // => 17.1%, 17.1
+const { t, terminals } = dev.advance({ from: rest, by: 5 * tau, I: { left: I }, record: { every: tau / 50 } }).trace;
+console.log(`half way in ${(1e3 * t[terminals.left.V.findIndex((v) => v - E > rise[0] / 2)]).toFixed(1)} ms, the membrane's own τ ${(1e3 * tau).toFixed(0)}`); // => 4.8 ms, 20
+// The synapse's turn: what the left end hears of it, bare, and with a cell body there, a ball 20 µm across.
+const heard = (d) => { const up = d.solve({ from: d.solve(), I: { synapse: I } }).phi.map((v) => Math.abs(v - E)); return 100 * up[0] / Math.max(...up); };
+const ball = 4 * Math.PI * 10e-6 ** 2, load = (ball / Rm) * (Ri * lambda) / section, d = x0 / lambda; // m²; its conductance over an endless branch's
+const cell = dev.edit({ 'ports/body': { ...wall(ball / (section * h)), window: [0, h] } });
+console.log(`half way along: ${heard(dev).toFixed(1)}% of it at the left end, 1/cosh(x₀/λ) ${(100 / Math.cosh(d)).toFixed(1)}; at a cell body ${heard(cell).toFixed(1)}%, by hand ${(100 / (Math.cosh(d) + load * Math.sinh(d))).toFixed(1)}`); // => 54.7% of it at the left end, 1/cosh(x₀/λ) 54.1; at a cell body 45.5%, by hand 44.9
+```
+
+A brief input fades sooner, since the membrane's capacitance passes it: of a 1 ms pulse at the synapse, a tenth of the height reaches the bare left end.
+(An alternating one too: `impedance` at the electrode.)

@@ -111,7 +111,7 @@ A material may say what temperature its numbers are for, `T` (K). A
 device at another temperature is then refused, naming how to make the material at the device's
 (`semiconductor('Si', { T: 350 })`): a gap, a density of states and a D at another temperature are
 another material. The kit's `semiconductor()` and `aqueous()` made without a `T` follow the device's ([data](data.md)). A material without `T` is taken as written. `mu0T` (K) says its μ° are for
-a stated temperature (left out, 25 °C for ions copied from the library's table). `aqueous(names, { T })` supplies all its data at T. When `mu0T` differs
+a stated temperature (left out: 25 °C for ions copied from the table). `aqueous(names, { T })` supplies all its data at T. When `mu0T` differs
 from the device's temperature, the device warns (`definition.mu0T`; a note within 2 K) only where
 something reads those μ°: a reaction's net μ°, or a face passing a species to another material.
 
@@ -407,7 +407,7 @@ const dev = compile({
     { name: 'base', material: 'GaAs', length: units.um(2.5), donors: units.perCm3(1e17) },
   ],
   interfaces: { 'window|emitter': { step: { species: 'e-', value: units.eV(-0.23) } } },
-  contacts: { left: ohmic({ carriers: ['h+'], V: 0, phi: 'uncharged' }), right: ohmic({ carriers: ['e-'], V: 0, phi: 'uncharged' }) },
+  contacts: { left: ohmic({ carriers: ['h+'], V: 0, phi: { type: 'pinned', zeroCharge: 'neutral' } }), right: ohmic({ carriers: ['e-'], V: 0, phi: { type: 'pinned', zeroCharge: 'neutral' } }) },
   bulkReactions: [{ equation: 'e- + h+ = 0', kf: { AlGaAs: 4e8, GaAs: 4e8 } }],
   light: { blue: { flux: 1e-3, alpha: { AlGaAs: 2e7, GaAs: 1e6 } } },
   grid: { hmin: units.nm(0.5), hmax: units.nm(25) },
@@ -551,9 +551,9 @@ and the conservation laws hold for totals through it: a box holds $`\int A\,dx`$
 a face is the flux there times $`A`$ there.
 
 ```js nocheck
-geometry: { type: 'spherical', r0: 10e-6 },   // shells, r = r0 + x: a microelectrode of radius r0
-geometry: { type: 'cylindrical', r0: 0 },     // a wire or fibre from its axis (per metre of length)
-geometry: { area: { x: [0, 1e-3], values: [3e-6, 1e-7] } }, // A (m²) against x: a film thinning, a pit
+geometry: { type: 'spherical', r0: 5e-6 },    // shells, r = r0 + x: a microelectrode of 10 µm radius, its metal 5 µm
+geometry: { type: 'cylindrical', r0: 0 },     // a wire or fibre from its axis (per metre)
+geometry: { area: { x: [0, 1e-3], values: [3e-6, 1e-7] } }, // A (m²) against x: a film thinning
 ```
 
 This is how radial problems become 1D, with the right $`1/r^2`$ (or $`1/r`$) in every divergence and in

@@ -12,10 +12,12 @@ and draw what comes back:
 ```js nocheck
 const dev = live(def, { worker: true, onresult(r, info) {
   status.textContent = statusLine(info);
-  if (!info.failed) figure.innerHTML = bandDiagram(r);
+  if (!info.failed) figure.innerHTML = bandDiagram(r, { energy: true, width: Math.min(640, figure.clientWidth || 640) });
 } });
 slider.oninput = () => dev.set({ V: { right: +slider.value } });
 ```
+
+(`energy: true` is the band diagram of a semiconductor; leave it out where ions share the picture.)
 
 - **`set(controls)`** is a drive, `{ V, I, R }` by terminal and `light`, as a verb's controls, merged into the
   drive the device holds: what the last `set()`s named, or the last `advance()` since (a waveform at its value where the frame
@@ -37,10 +39,8 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
 - **`define(def)`** is a new definition, compiled and solved cold at its own drive.
 - **`advance(opts)`** is one frame of a transient from the last result, with the live device's
   `budgetMs` and `promise` unless `opts` gives its own. Where the budget stopped it the result has
-  `done: false`, and the next frame continues from there. Frame after frame stopped so, past ten, at under half
-  the speed asked, it says so (warning `advance.behind`, in `statusLine(info)`). Just after a jump, whose first steps
-  are tiny, that passes by itself: keep asking for the page's own time, since frames that ask for no more than the
-  last one ran never get on. Where it stays, the page asks for more than the computer can run.
+  `done: false`, and the next frame continues from there. Frame after frame stopped so, past ten, at under half the speed asked, brings the warning
+  `advance.behind` (in `statusLine(info)`): a page asking for more than the computer can run, or one just past a jump, which soon catches up.
 - **`solve(opts)`** and `impedance(opts)` are the device's own, on the side: a curve beside the picture,
   `dev.solve({ from: r, V: { right: v } })` in `onresult`. The live result stays (with `worker: true` each is a promise).
 - The others each return a promise of `{ result, info }`. `result` is always the last good one (`null`
@@ -93,6 +93,63 @@ const longer = await dev.edit({ 'regions/n/length': 2e-6 });
 console.log(longer.info.start, longer.result.terminals.right.current.toFixed(1)); // => carried, 2179.3
 ```
 
+## A page that reads on a phone, and in the dark
+
+A chart is an SVG 640 wide unless told otherwise, and one shrunk to a phone's 360 has letters half the size of the page's. So the page
+says `<meta name="viewport" content="width=device-width, initial-scale=1">`, each chart is drawn at the width it has,
+`width: Math.min(640, el.clientWidth || 640)` (an element in a hidden tab measures 0, which is refused), and each slider takes its own
+line under its name. The chart that answers, the reply under it and then the control that changes them fit on one screen (some 650 px); the
+small print comes after, then any other chart, its own control under it. The colour scheme goes on the root, `:root { color-scheme: light dark }` (or `dark`): on `body` alone the page
+behind stays white, and the chart's ink goes pale on it.
+
+A chart leaves out a label it has no room for: a point outside the frame, the name of a band or a layer too narrow for it. Put what
+matters in the sentence too.
+
+## A picture of the thing itself
+
+A chart answers a question, and a picture says what it's about. A result holds most of the picture:
+
+- **A layer, or a sphere cut open, coloured by what's in it.** A CSS gradient takes the result's own nodes:
+
+```js nocheck
+const shade = (r, name, full) => Array.from(r.x, (x, k) => [r.c[name][k] / full, (100 * x) / r.x.at(-1)])
+  .filter(([c]) => c >= 0).map(([c, at]) => `rgb(46 139 87 / ${c}) ${at}%`); // (NaN where there's none: a metal)
+water.style.background = `linear-gradient(90deg, ${shade(r, 'Na+', 100)})`; // full: the mol/m³ that's the full colour
+grain.style.background = `radial-gradient(closest-side, ${shade(r, 'Li', cMax)}, transparent)`; // with a spherical geometry, r0: 0
+```
+
+- **A wall or a hill that few get past:** [dots](#particles), over the line that holds them back.
+- **One colour for one thing,** in the picture, its chart and its sentence, and its name on the picture.
+
+The look is the page's own: copper, sea water and a nerve have colours of their own, and two pages on different things needn't look alike.
+The templates' style is only what the section above asks for.
+
+## Playing something in time
+
+[llms.txt](../llms.txt)'s last template is a whole page: a question, a run from rest that plays once, moment by moment, a picture of the thing with its
+chart, a way to play it again, the last curve in grey. A longer run, or a harder device, wants the same few lines. Beside them:
+
+- **Which moments.** Even steps where the drive keeps changing (a pulse, a scan); after a jump, close together at first,
+  `end * (k / n) ** 2`, or evenly in log time, `first * 10 ** (k / 20)`, with `xlog: true`. Say how the page's time goes against the device's.
+  Where the jump is what's drawn, begin the chart a little before it.
+- **Going back.** Keep each frame's drawing and its sentence, and a slider shows any of them:
+
+```js nocheck
+frames.push([figure.innerHTML, readout.textContent]); when.max = frames.length - 1; when.value = when.max; // in the loop, once both are written, and after it, for the last sentence
+when.addEventListener('input', () => { run++; [figure.innerHTML, readout.textContent] = frames[+when.value]; }); // (run++ ends a run still going)
+```
+
+  A run starts with `frames.length = 0`, and the slider with `max="0"`, there being nothing to show yet.
+
+- **Against the wall clock,** for something with no end: each `requestAnimationFrame` asks for `to` its clock's time, with `budgetMs: 10`, its
+  drive named again. A device just jumped takes hundreds of tiny steps in its first instants, so its first frames stop short, and
+  `advance.behind` says that the run is behind when it soon catches up. Take the first stretch in one call without a budget, before the clock starts:
+  about a second, in which the page stands still unless the device is in a Worker. (After a later jump the line can be a false alarm.) In a
+  Worker leave `budgetMs` out: every call cut short costs a trip there and back, and the run hardly moves.
+- **A moment shown is one call,** each awaited before the next: `live().advance()` doesn't merge frames as `set()` merges moves, and `set()` in the
+  middle of a run jumps to the steady state. Until the last, a sentence says "so far"; if `until` or a refusal ends the run early, say that it did, and why.
+  Then leave the picture at the moment the last sentence is about, or put it back there.
+
 ## The status line
 
 `statusLine(r)` (driftlet/kit) is the one line of text a page owes its reader: why there is no answer (`r.reason`), or what can't
@@ -105,6 +162,9 @@ status.textContent = statusLine(info);       // live's, in onresult
 status.textContent = statusLine(dark, lit);  // several the page shows together
 try { draw(r); } catch (e) { status.textContent = statusLine(e); } // an error thrown
 ```
+
+After a sweep, give it the point the page stands on (or the one its headline reads), not every point: a warning's numbers differ from
+point to point, and twenty of them say one thing.
 
 It is written for a learner: no code, no option's name, and how far off a reading is. What its author can do about it, each
 warning's `fix`, goes to the console, once a code; and the code ends each sentence, `(grid.error)`, so that a reader who pastes
@@ -140,6 +200,20 @@ Every call awaited, the same code runs on `compile(def)`'s device too, so a swee
 Node first. A whole sweep, edited as a light slider moves, ends
 [llms.txt's solar template](../llms.txt). `live(def, { worker: true })` does all of this for one
 solve a move.
+
+With sliders of its own, let that template's sweeps take turns. Two edits at once both start from the old device, and the later one to
+finish drops the other's change without a word: a thickness and a lifetime moved together left the thickness where it was. Here a move
+ends the sweep before it at its next point, and the changes made meanwhile go in one edit:
+
+```js nocheck
+let run = 0, turn = Promise.resolve(), edits = null;
+function sweep(suns, patch) { // what every slider calls: sweep(1, { 'regions/p/length': 2e-5 }).then((c) => c && draw(c))
+  const me = ++run, over = () => me !== run;
+  if (patch) edits = { ...edits, ...patch };
+  return (turn = turn.catch(() => {}).then(() => { if (over()) return null; const p = edits; edits = null; return curve(suns, p, over); }));
+}
+// in curve(suns, patch, over), after each point's solve: if (over()) return null;
+```
 
 Name the whole version in a CDN's address (`driftlet@x.y.z`, never `@2`): the page and its Worker
 are two files, and a cache can hand a range's from two releases, whose states differ.
@@ -230,9 +304,9 @@ level diagram:
   - `xlog` and `ylog` draw an axis by $`\log_{10}`$, ticked at whole decades (1, 10, 100, or
     $`10^n`$ past 0.001 to 10⁴), or at 1, 2 and 5 of each decade where it spans fewer than three. A value
     ≤ 0 can't be drawn there: it's left off, and the chart says how many it left off (plot |I| for a
-    current that changes sign).
+    current that changes sign). Curves a hundredfold apart want `ylog`, or a chart each: on a linear axis the lower one lies along zero.
   - `points: [{ x, y, label }]` marks points (an operating point, a maximum-power point), each
-    labelled beside its dot.
+    labelled above its dot, or below it near the frame's top: the labels of two dots some 20 px apart can cover each other or change places.
   - `bands: [{ x0, x1, label, color }]` shades a stretch of x (a layer, a light's on time), named above the
     frame. `lines: [{ x, label, color }]`, or `{ y, label, color }`, draws a dashed line across the chart at one x
     or one y (a threshold, a textbook value, the moment an animation shows), named beside it. Both are in the
@@ -434,7 +508,8 @@ for (let i = 0; i < 100; i++) swarm.step(0.01); // 1 s of the slab's time
 console.log(`${swarm.dots.length} dots, each ${swarm.weight.X.toExponential(1)} mol/m²`); // => each 1.8e-7 mol/m²
 ```
 
-The dots are a friendly first picture for teaching. Pages that explain driftlet itself lead with
+Beside a charged membrane, or in a metal or a doped semiconductor, the many (the ion that crosses, the majority carrier) are best a sea, `cap`,
+and the few are the dots: say on the page which is which. The dots are a friendly first picture for teaching. Pages that explain driftlet itself lead with
 the fields, so the [pn demo](https://marklundeberg.com/driftlet/demos/pn.html) draws its
 carriers this way at the bottom, on the band diagram, and the
 [axon demo](https://marklundeberg.com/driftlet/demos/axon.html) the ions crossing its

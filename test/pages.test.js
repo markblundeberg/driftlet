@@ -27,8 +27,8 @@ const page = (over) => ({
 });
 // (a running page: iron at an electrode in stirred acid, llms.txt's, its potential about its rest and its layer's length)
 const running = (over) => page({
-  device: 'llms: an electrode in a stirred solution', kind: 'llms', page: 'play', t: 0.03, by: 3e-4,
-  controls: [slider({ kind: 'V', terminal: 'left', what: 'V', lo: 0.21, hi: 1.01, home: 0.51 }), slider({ kind: 'edit', what: 'regions/*/length', paths: [['regions/layer/length', 20e-6]], lo: 0.5, hi: 2, log: true, home: 1 })],
+  device: 'llms: a page that asks, then plays', kind: 'llms', page: 'play', t: 0.03, by: 3e-4,
+  controls: [slider({ kind: 'V', terminal: 'left', what: 'V', lo: 0.21, hi: 1.01, home: 0.51 }), slider({ kind: 'edit', what: 'regions/*/length', paths: [['regions/layer/length', 100e-6]], lo: 0.5, hi: 2, log: true, home: 1 })],
   script: [{ do: 'play', frames: 2 }, { do: 'drag', c: 0, to: 0.6, moves: 2, burst: 2 }, { do: 'kick', c: 0, part: 0.3, width: 0.5, up: true }, { do: 'jump', c: 1, to: 2 }, { do: 'play', frames: 8 }], ...over,
 });
 // (and a battery's particle, discharged to a level and turned round)
@@ -46,7 +46,7 @@ test('a page that solves and one that plays, by each engine: nothing wrong, and 
 
 // (an unhandled rejection is node:test's own failure here: npm run pages -- --plant throw)
 test('each check finds the fault planted for it', async () => {
-  const past = running({ page: 'solve', controls: [slider({ kind: 'I', terminal: 'left', what: 'I', lo: -60, hi: 60, home: 0 })], script: [{ do: 'jump', c: 0, to: 60 }] }); // (60 A/m², where 5 and 10 mM pass 35 at most)
+  const past = running({ page: 'solve', controls: [slider({ kind: 'I', terminal: 'left', what: 'I', lo: -60, hi: 60, home: 0 })], script: [{ do: 'jump', c: 0, to: 60 }] }); // (60 A/m², where 5 and 10 mM pass 7 at most)
   // (with nothing planted: page() and running() are clean above, and this one is refused as it should be)
   assert.deepEqual(told(await play(past, lib)).map((f) => f.split(' | ')[0]), ['refused: limit.depleted (a solve), a fresh page too: a limit']);
   for (const [plant, s, id] of [

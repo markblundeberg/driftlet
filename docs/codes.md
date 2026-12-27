@@ -38,7 +38,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `limit.saturated` | the same, for a solar cell past its photocurrent or a diode past its leakage: hold `V` there and read the current |
 | `steady.filling` | the same: a light makes what nothing takes back. A reaction or a contact that does, or `advance` |
 | `steady.run-flat` | the cell delivering, which is `advance` from its `c0` (no `from`), or on from a run: its steady state is after it ran down |
-| `advance.behind` | just after a start or a jump, nothing: its first steps are tiny, and it catches up. Where it stays, lighter steps (`promise: false`, a larger `rtol`, a coarser grid), or a slower clock |
+| `advance.behind` | just after a jump, often nothing: the first instants take many tiny steps, and it catches up ([a page's way](pages.md#playing-something-in-time)); if it stays, lighter steps: `promise: false`, a larger `rtol`, a coarser grid. (Asking for less time a frame, `by`, silences it and crawls) |
 | `advance.runaway` | a smaller current, or `until` a voltage |
 | `advance.start`, `advance.jump`, `advance.stopped`, `advance.drifted` | `from: dev.solve()`; a `ramp` for a step |
 | `advance.steps`, `advance.clock` | more `numerics: { maxAttempts }` or a larger `rtol`; `retime(r, 0)` |

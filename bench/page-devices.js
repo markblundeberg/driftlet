@@ -14,23 +14,26 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { families as six, wider, rng, hash } from './families.js';
 
-const SEMI = 'docs/templates-semiconductors.md', ELECTRO = 'docs/templates-electrochemistry.md', PHYS = 'docs/templates-physiology.md', LLMS = 'llms.txt', rest = 'rest';
+const SEMI = 'docs/templates-semiconductors.md', ELECTRO = 'docs/templates-electrochemistry.md', PHYS = 'docs/templates-physiology.md', FACES = 'docs/faces.md', LLMS = 'llms.txt', rest = 'rest';
 // [page, heading (a demo has none), what its sliders do]
 export const SHIPPED = [
   [SEMI, 'a pn junction, swept', { drives: { right: [-0.5, 0.7] }, t: 1e-8 }],
   [LLMS, 'a solar cell, swept in a Worker', { drives: { right: [0, 0.6] }, light: true, t: 1e-5 }],
-  [LLMS, 'an electrode in a stirred solution', { drives: { left: [-0.3, 0.5] }, about: rest, currents: { left: [-20, 40] }, t: 0.03 }],
+  [LLMS, 'a page that asks, then plays', { drives: { left: [-0.3, 0.5] }, about: rest, currents: { left: [-4, 8] }, t: 0.75 }], // (iron at a wire in stirred water)
   [SEMI, 'a Schottky diode', { drives: { left: [-0.5, 0.4] }, t: 1e-9 }],
   [SEMI, 'a MOS capacitor', { drives: { right: [-2, 3] }, t: 1e-6 }],
   [SEMI, 'a thin-film transistor', { drives: { gate: [0, 5], right: [0, 5] }, t: 1e-5 }],
+  [SEMI, 'a bipolar transistor', { drives: { base: [0, 0.7], right: [0, 3] }, t: 1e-6 }],
   [SEMI, 'traps in a layer of holes alone', { drives: { left: [0, 5] }, t: 1e-6 }],
   [SEMI, 'a lamp switched off', { light: true, t: 1.6e-4 }],
   [SEMI, 'a light-emitting diode', { currents: { right: [0, 3e5] }, t: 1e-8 }],
   [SEMI, 'a lit semiconductor in water', { drives: { right: [-0.5, 0.5] }, about: rest, light: true, t: 1e-4 }],
   [SEMI, "a semiconductor electrode's Mott", { drives: { left: [-0.5, 1] }, t: 1e-3 }],
-  [ELECTRO, 'two silver electrodes', { drives: { right: [-0.2, 0.2] }, t: 1 }],
+  [ELECTRO, 'two metals and a load', { drives: { right: [-0.3, 0.3] }, about: rest, t: 60 }],
+  [FACES, 'Two silver electrodes', { drives: { right: [-0.2, 0.2] }, t: 1 }],
   [ELECTRO, 'a cyclic voltammogram', { drives: { left: [-0.4, 0.4] }, about: rest, t: 10 }],
   [ELECTRO, "an electrode's double-layer capacitance", { drives: { left: [-0.4, 0.4] }, about: rest, t: 1e-2 }],
+  [ELECTRO, 'a supercapacitor', { drives: { plus: [0, 1] }, t: 1 }],
   [ELECTRO, 'corrosion under a drop', { settle: 60, t: 600 }],
   [ELECTRO, 'a concentration cell', { currents: { right: [-1, 1] }, t: 1e4 }],
   [ELECTRO, 'an ion-exchange membrane', { drives: { left: [-1, 1] }, t: 60 }],
@@ -43,6 +46,7 @@ export const SHIPPED = [
   [PHYS, 'an action potential (GHK', { currents: { pipette: [0, 0.1] }, kick: { pipette: 0.1 }, settle: 0.02, t: 0.03 }],
   [PHYS, 'an action potential travelling', { currents: { stim: [0, 10] }, kick: { stim: 30 }, settle: 0.03, t: 0.006 }],
   [PHYS, 'one axon, several ports', { currents: { stim: [0, 10] }, kick: { stim: 30 }, settle: 0.03, t: 0.006 }],
+  [PHYS, 'a passive dendrite', { currents: { left: [-50, 50] }, t: 0.1 }],
   ['demos/axon.html', null, { currents: { stim: [0, 0.2] }, kick: { stim: 0.2 }, settle: 0.02, t: 0.03 }],
   ['demos/bistable.html', null, { drives: { left: [-1.6, 0] }, t: 10 }],
   ['demos/cell.html', null, { t: 100 }],
@@ -90,19 +94,20 @@ let runs = 0;
 /** The first definition a page's script compiles. root: the tree it stands in (a URL ending in /). */
 async function captured([page, heading], root) {
   const text = readFileSync(new URL(page, root), 'utf8'), at = (n) => new URL(`src/${n}.js`, root).href, stop = new Error('captured'), kept = [];
-  let code;
+  let code, whole = !heading; // whole: a page, run on a stand-in DOM
   if (heading) {
-    const from = text.search(new RegExp(`^## (Template: )?${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm')), block = from < 0 ? null : /```js(?: figure=[\w-]+)?\n([\s\S]*?)```/.exec(text.slice(from));
+    const from = text.search(new RegExp(`^##+ (Template: )?${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm')), block = from < 0 ? null : /```(js|html)(?: figure=[\w-]+)?\n([\s\S]*?)```/.exec(text.slice(from));
     if (!block) throw new Error(`${page} has no example under "${heading}"`);
-    code = block[1];
+    whole = block[1] === 'html';
+    code = block[2];
   } else code = text;
   const key = `__page${++runs}`;
   // (the stand-in page waits a second for a drawing: it has one)
-  globalThis[key] = (d) => { kept.push(d); if (!heading) document.getElementById(key).innerHTML = '<svg>'; throw stop; };
+  globalThis[key] = (d) => { kept.push(d); if (whole) document.getElementById(key).innerHTML = '<svg>'; throw stop; };
   const shim = (n, name) => url(`export * from '${at(n)}'; export const ${name} = globalThis.${key};`), shims = { index: shim('index', 'compile'), kit: shim('kit', 'live'), worker: shim('worker', 'compileInWorker'), plot: at('plot') };
   code = code.replaceAll(/from 'driftlet(?:\/(\w+))?'/g, (_, n) => `from '${shims[n ?? 'index']}'`).replaceAll(/'https:\/\/cdn[^']+\/(\w+)\.js'/g, (_, n) => `'${shims[n]}'`).replaceAll(/'\.\.\/src\/(\w+)\.js'/g, (_, n) => `'${shims[n] ?? at(n)}'`);
   try {
-    if (heading) await import(url(`${code}\n// ${runs}`));
+    if (!whole) await import(url(`${code}\n// ${runs}`));
     else await (await import(new URL('tools/demo-page.js', root).href)).runPage(code, { frames: 0, settle: 0, root: new URL(root).pathname });
   } catch (error) { if (error !== stop) throw error; } finally { delete globalThis[key]; }
   if (!kept.length) throw new Error(`${page}${heading ? `, "${heading}"` : ''} compiled nothing`);

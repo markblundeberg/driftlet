@@ -11,19 +11,26 @@ const core = await import(src('index'));
 const text = file => readFileSync(resolve(root,file),'utf8');
 const scan = (file, heading) => {
   const source = text(file);
-  const index = source.split('\n').findIndex(s => s.startsWith('## ') && s.toLowerCase().includes(heading.toLowerCase()));
+  const index = source.split('\n').findIndex(s => /^##+ /.test(s) && s.toLowerCase().includes(heading.toLowerCase()));
   if (index < 0) throw Error(`No heading '${heading}' in ${file}`);
   const section = source.split('\n').slice(index).join('\n');
   return section.match(/```js[^\n]*\n([\s\S]*?)\n```/)[1];
 };
+// A page's listing up to a line of it: what comes after is the page's, not a case of the references.
+const upTo = (source, mark) => { if (!source.includes(mark)) throw Error(`No '${mark}' to cut at`); return source.split(mark)[0]; };
+// (the trapped diode: solved with its traps half full to begin with, their total and charge the reference's)
+const half = (source) => { const c0 = "{ T0: Nt, 'T+': 0 }"; if (!source.includes(c0)) throw Error('No c0 to set'); return source.replace(c0, "{ T0: Nt / 2, 'T+': Nt / 2 }"); };
 const sem='docs/templates-semiconductors.md', electro='docs/templates-electrochemistry.md', phys='docs/templates-physiology.md';
 const dark = scan('README.md','A semiconductor junction').split('const on =')[0] + `
   let r = eq;
   for (const V of [0.1,0.2,0.3,0.4,0.5]) r = dev.solve({from:r,V:{right:V}});
 `;
-const solar = scan('llms.txt','a solar cell') + '\nawait curve(1);';
-const supported = scan('llms.txt','an electrode in a stirred solution')
-  .split('// The same step as a page plays it')[0] + `
+// (llms.txt's cell takes one carrier at each contact; the reference is solved with both held there)
+const solar = upTo(scan('llms.txt','a solar cell').replace(/contacts: \{.*\},/, 'contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) },'), 'const sun =') + `
+const sc = w.solve(); w.solve({ from: sc, I: { right: 0 } });
+await curve(0.1); await curve(1, { 'regions/p/length': units.um(20) }); await curve(1);
+`;
+const supported = text('bench/second-solver/stirred-electrode.js') + `
   for (const eta of [0.02,0.05,0.1]) dev.solve({from:rest,V:{left:Erest+eta}});
 `;
 const electrolyte = scan(electro,"a battery's electrolyte").replace(
@@ -76,14 +83,14 @@ const cases={
   'resting-high':resting.replace('vmax: 1.4e-7','vmax: 2e-7'),
   dember,capacitor:standaloneCap,
   schottky:scan(sem,'a Schottky diode'), mos:scan(sem,'a MOS capacitor'),tft:scan(sem,'a thin-film transistor'),
-  sclid:scan(sem,'traps in a layer'),led:scan(sem,'a light-emitting diode'),pec:scan(sem,'a lit semiconductor'),
-  mott:scan(sem,"a semiconductor electrode's Mott"), ag:scan(electro,'two silver electrodes')
+  sclid:half(scan(sem,'traps in a layer')),led:upTo(scan(sem,'a light-emitting diode'),'const lamp ='),pec:scan(sem,'a lit semiconductor'),
+  mott:scan(sem,"a semiconductor electrode's Mott"), ag:scan('docs/faces.md','two silver electrodes')
       .replace('const r = compile({','const dev = compile({').replace('}).solve();','});\nconst r=dev.solve();\nfor (const V of [0.02,0.1,0.15,0.25]) dev.solve({from:r,V:{right:V}});'),
   agbare:scan('README.md','An electrochemical cell'),double:scan(electro,"an electrode's double-layer"),
   junction:scan(electro,'a concentration cell with transference').replace(
     'for (const activity of [null,', 'for (const ratio of [2,10,50]) for (const activity of [null,')
     .replace('electrode(10, { I: 0 })','electrode(ratio, { I: 0 })'),
-  membrane:scan(electro,'an ion-exchange membrane'),battery:scan(electro,'a battery particle discharging'),
+  membrane:upTo(scan(electro,'an ion-exchange membrane'),'const open ='),battery:text('bench/second-solver/ideal-particle.js'),
   film:scan(electro,'a film that ions and electrons enter'),clamp:scan(phys,'a voltage clamp')
     .split('const step =')[0] + `
       for (const V of [-0.045,-0.025,-0.01,0.01]) dev.advance({from:rest,by:0.01,V:{right:V},

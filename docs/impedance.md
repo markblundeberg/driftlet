@@ -62,6 +62,31 @@ Notes:
   volt of the source, as `Y` is, the terminal's own `V` then $`1 - RY`$. A species' voltage rail is `mu[name]` over $`z_i F`$.
   A failed point has none. The silver nitrate cell under [Using a device](running.md#using-a-device) reads one.
 
+A Nyquist plot is −Im Z against Re Z, and the double layer's capacitance is Im Y over 2πf where that stays level, above
+the first arc's peak (a faster reaction moves the peak up: by `k0: 10` below, no level stretch is left). (`Z.re` and the rest are typed arrays: `Array.from` one
+before mapping it to anything but numbers.) A metal in still water, its double layer and its reaction: an arc at high frequency, where the
+double layer shorts the reaction out, then diffusion's:
+
+```js
+import { compile } from 'driftlet';
+import { ohmic, bath, half, aqueous, metal } from 'driftlet/kit';
+import { lineChart } from 'driftlet/plot';
+
+const salt = { 'H+': 1000, 'Cl-': 1050, 'Fe3+': 10, 'Fe2+': 10 }; // mM
+const dev = compile({
+  T: 298.15,
+  library: [aqueous(Object.keys(salt), { epsr: 0 }), metal('Pt')],
+  regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'layer', material: 'water', length: 50e-6, c0: salt }],
+  interfaces: { 'Pt|layer': { capacitance: { C: 0.2, zeroCharge: 0.75 }, diffuse: { epsr: 78.4 }, reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 0.01 }] } },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0.7 }), right: bath(salt, { reference: 'phi', V: 0 }) },
+  grid: { hmin: 5e-8, hmax: 1e-6 },
+});
+const f = Array.from({ length: 61 }, (_, k) => 0.01 * 10 ** (k / 10)); // 10 mHz to 10 kHz
+const { Z, Y } = dev.impedance({ from: dev.solve({ I: { left: 0 } }), terminal: 'left', f });
+const svg = lineChart({ x: Z.re, y: Z.im.map((v) => -v), label: '10 kHz at the left, 10 mHz at the right' }, { xlabel: 'Re Z (Ω·m²)', ylabel: '−Im Z (Ω·m²)' });
+console.log(`the face stores ${(Y.im[50] / (2 * Math.PI * f[50])).toFixed(3)} F/m² at 1 kHz`); // => 0.185 F/m²
+```
+
 ## stability
 
 `dev.stability({ from, modes?, shifts?, contour?, numerics? })`: is this steady state one the

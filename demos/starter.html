@@ -34,9 +34,9 @@
     transport and recombination), run in the browser. The page loads driftlet from a pinned CDN URL, with
     no install and no build step. Copy the source below into a file, open it, and change the device.</p>
   <div id="run">
-<label>bias <input id="V" type="range" min="-0.5" max="0.7" step="0.01" value="0"></label>
-<span id="readout"></span>
 <div id="figure"></div>
+<p id="readout"></p>
+<label>bias <input id="V" type="range" min="-0.5" max="0.7" step="0.01" value="0"></label>
 <p>Solved: the junction, in one dimension. Assumed: a lifetime of 0.1 µs. By hand: nothing. Left out: its edges, and its heating.</p>
 <small id="status"></small>
   </div>
@@ -52,10 +52,12 @@
   <p><button type="button" id="copy" data-copy="recipe">Copy the page</button> Save it as a file ending in <code>.html</code>, and open that in your browser.</p>
   <pre class="recipe" id="recipe"><code>&lt;!doctype html&gt;
 &lt;meta charset="utf-8"&gt;
+&lt;meta name="viewport" content="width=device-width, initial-scale=1"&gt;
 &lt;title&gt;pn junction&lt;/title&gt;
-&lt;label&gt;bias &lt;input id="V" type="range" min="-0.5" max="0.7" step="0.01" value="0"&gt;&lt;/label&gt;
-&lt;span id="readout"&gt;&lt;/span&gt;
+&lt;style&gt;/* for a phone and the dark; the look is yours */ :root { color-scheme: light dark } body { font: 17px/1.5 system-ui; max-width: 640px; margin: auto; padding: 16px } input { width: 100% }&lt;/style&gt;
 &lt;div id="figure"&gt;&lt;/div&gt;
+&lt;p id="readout"&gt;&lt;/p&gt;
+&lt;label&gt;bias &lt;input id="V" type="range" min="-0.5" max="0.7" step="0.01" value="0"&gt;&lt;/label&gt;
 &lt;p&gt;Solved: the junction, in one dimension. Assumed: a lifetime of 0.1 µs. By hand: nothing. Left out: its edges, and its heating.&lt;/p&gt;
 &lt;small id="status"&gt;&lt;/small&gt;
 &lt;script type="module"&gt;
@@ -74,12 +76,13 @@ const def = {
   bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-const slider = document.getElementById('V'), readout = document.getElementById('readout'), status = document.getElementById('status');
+const [slider, readout, figure, status] = ['V', 'readout', 'figure', 'status'].map((id) =&gt; document.getElementById(id));
 const dev = live(def, {
   onresult(r, info) {
     status.textContent = statusLine(info); // why no answer, or what can't be trusted here
     if (info.failed) return; // (the figure keeps the last good one)
-    document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
+    const width = Math.min(640, figure.clientWidth || 640); // a phone's own
+    figure.innerHTML = bandDiagram(r, { energy: true, width, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
     readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });
@@ -87,7 +90,7 @@ slider.addEventListener('input', () =&gt; dev.set({ V: { right: +slider.value } 
 &lt;/script&gt;
 </code></pre>
   <p>Next: <a href="https://marklundeberg.com/driftlet/llms.txt">the guide for coding
-    agents</a> has templates for a solar cell and an electrode in a stirred solution, and
+    agents</a> has templates for a solar cell and a page that asks, then plays an experiment in time, and
     <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/templates.md">more templates</a> has
     a MOS capacitor, a cyclic voltammogram, a battery particle, a cell membrane and others; <a href="./">the demos</a> show their whole scripts at the bottom of each page; and
     <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/device.md">the device reference</a>
@@ -110,12 +113,13 @@ const def = {
   bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
   grid: { hmin: 1e-9, hmax: 20e-9 },
 };
-const slider = document.getElementById('V'), readout = document.getElementById('readout'), status = document.getElementById('status');
+const [slider, readout, figure, status] = ['V', 'readout', 'figure', 'status'].map((id) => document.getElementById(id));
 const dev = live(def, {
   onresult(r, info) {
     status.textContent = statusLine(info); // why no answer, or what can't be trusted here
     if (info.failed) return; // (the figure keeps the last good one)
-    document.getElementById('figure').innerHTML = bandDiagram(r, { energy: true, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
+    const width = Math.min(640, figure.clientWidth || 640); // a phone's own
+    figure.innerHTML = bandDiagram(r, { energy: true, width, range: [-1.2, 1.7], title: `V = ${r.terminals.right.V.toFixed(2)} V` });
     readout.textContent = `I = ${r.terminals.right.current.toExponential(2)} A/m², p to n`; // into the right contact, the p side's
   },
 });

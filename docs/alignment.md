@@ -227,6 +227,6 @@ alignments often depart substantially from these rules, and Fermi-level pinning 
 Ionic materials tend to follow them better. At metal–solution interfaces, the neglected
 metal–solvent terms (orientation, chemisorption) are often a few tenths of a volt.
 Whenever a measured offset, barrier, flat-band voltage or pzc exists, use it instead:
-`step`, `dipole` and `zeroCharge` take measured values directly, and a pzc measured against a
-reference electrode goes in as `zeroCharge: { E, vs: { equation, fixed, at } }`
+`step` and `dipole` take measured values directly, `zeroCharge` a flat-band voltage less the
+semiconductor's φ in its bulk (`r.phi`), and a pzc measured against a reference electrode goes in as `zeroCharge: { E, vs: { equation, fixed, at } }`
 ([faces next to a conductor](faces.md#faces-next-to-a-conductor)).

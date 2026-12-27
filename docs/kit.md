@@ -45,9 +45,10 @@ console.log(`I = ${r.terminals.right.current.toFixed(1)} A/m²`); // => I = 2206
   infinite-recombination contact, so a bias across a doped bar drives its majority carriers too. It
   holds both at their dark densities: at the ends of a lit bar the majority is pinned down with the
   minority, and most of the voltage drops there, so give a photoconductor's contacts the majority alone,
-  `ohmic({ carriers: ['e-'], phi: 'uncharged', V })`. The minority can't leave through those, so a bar much
-  shorter than its diffusion length conducts as q·µ·n of the majority alone (silicon, 10 µs: to 0.5% at
-  100 µm; at 3 mm both carry, to 3%).
+  `ohmic({ carriers: ['e-'], phi: { type: 'pinned', zeroCharge: 'neutral' }, V })`. (With `'uncharged'` the
+  current stands still, unsaid, past what diffusion brings: at 1 V, half of Ohm's in 10 µm of 1e14 cm⁻³.)
+  In weak light the bar conducts as the majority's q·µ·n. The minority can't leave: past 0.1 V it
+  piles up at one end; light adds less.
   `['e-']` is the current collector on a metal region. The terminal is the electrons (or the first
   carrier), and its φ law is `phi`, by default `'bulk'`, the charge-neutral end (any contact's φ
   law: [contacts](terminals.md#contacts)).

@@ -230,6 +230,9 @@ Notes:
   two differ); `{ x, quantity: 'phi' }` the potential there; `{ interface: 'A|B', flux: 'K+' }` a
   species' flux through a face (mol/(m²·s), toward +x); `{ interface: 'A|B', gate: 'm' }` a
   gate's fraction open.
+- **Where two different waters meet, a cold start at `I: 0` begins with their voltage already there,** the few charges it takes moved in no
+  time. To watch it appear, hold it at nothing first for a time far under the device's own, `s = dev.advance({ by: 1e-15, V: { right: 0 } })`, and
+  go on at `I: { right: 0 }`: salt at 10 mM against 500, 0.1 µm of water each, takes some ten nanoseconds (in water with its ε: with `epsr: 0` it's there at once). (A membrane's `capacitance` starts uncharged, and charges by itself.)
 - **A switch of a drive's kind** (a held voltage to a current) restarts the step history: the
   next step is backward Euler. That is the call's own doing, and the promise holds across it, so
   nothing is said (the warning `carry.restart` is for a carry onto a new device).
@@ -363,10 +366,11 @@ console.log([on, a, b].map((r) => r.terminals.right.current.toFixed(1)).join(', 
   the new device at the state's own drive, as `solve({ from })` does on its own device.
   ([Internals](internals.md#carry-regrid-and-edit) has the rules.)
 
-A change of temperature is `dev.edit({ T: 350 })`: the library's data move with it. A material holding a μ° of your own, a
+A change of temperature is `dev.edit({ T: 350 })`: the library's data move with it, and nothing you typed does (a `D`, a `k0`, an
+`ocv`), without a warning: write their new values in the same edit. A material holding a μ° of your own, a
 trap's say, comes remade in the same edit, `'materials/Si'` beside `T` ([data](data.md#at-other-temperatures)).
-Other numbers of yours stay as they are, rates among them: give k0, or a nerve's gates, in that edit too,
-`dev.edit({ T, 'interfaces/out|in/gates': hodgkinHuxley({ T }).gates })`. Gates left behind are said on every result (`units.gates`).
+A nerve's gates go in that edit too, `dev.edit({ T, 'interfaces/out|in/gates': hodgkinHuxley({ T }).gates })`; left behind, they are said
+on every result (`units.gates`).
 
 ## Results
 

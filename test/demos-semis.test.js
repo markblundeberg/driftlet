@@ -77,7 +77,7 @@ test("demos/pn.html: diffusion and depletion recombination shape the forward cur
 
 test('demos/starter.html: its checks hold, as the page says, and its slider ends solve', async () => {
   const script = /<script type="module">\n([\s\S]*?)<\/script>/.exec(text('starter.html').split('</main>')[1])[1];
-  const head = script.slice(0, script.indexOf('const slider')).replaceAll("'../src/", `'${pathToFileURL(join(root, 'src')).href}/`);
+  const head = script.slice(0, script.indexOf('const [slider')).replaceAll("'../src/", `'${pathToFileURL(join(root, 'src')).href}/`);
   assert.ok(head.length > 400 && !/document\./.test(head), 'the page-free part of its script');
   const { def, live, compile } = await import(`data:text/javascript;base64,${Buffer.from(`${head}\nimport { compile } from '${pathToFileURL(join(root, 'src')).href}/index.js';\nexport { def, live, compile };`).toString('base64')}`);
   // "At 0 V the potential step across the junction, r.phi[0] - r.phi.at(-1), is 0.770 V. That is the

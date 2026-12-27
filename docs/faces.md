@@ -28,7 +28,7 @@ interfaces: {
 
 | Key | Meaning |
 |---|---|
-| `dipole`, `step` | the alignment between two materials: exactly one, never defaulted |
+| `dipole`, `step` | the alignment between two materials: exactly one, never defaulted (two strictly neutral ones take none) |
 | `phi` | the electrostatic law where it isn't a capacitor: `'pinned'` (the default) or `'uncharged'` (beside a metal, no default: `'uncharged'` or a `capacitance`) |
 | `capacitance` | `{ C, zeroCharge }`: a capacitor across the face (a membrane, a Helmholtz layer, a metal's double layer) |
 | `diffuse` | `{ epsr }`: an analytic Gouy–Chapman layer on each strictly neutral side |
@@ -144,7 +144,7 @@ so (`definition.unnamed`).
 
 A species that takes part in a reaction at the face and exists on both sides has no default: give
 its link (`'blocked'` if it crosses only through the reaction), since free crossing alongside
-would short-circuit the kinetics. Nothing crosses a metal's face but by a reaction.
+would short-circuit the kinetics. Carriers that recombine at the face do cross it besides: `'equilibrium'`. Nothing crosses a metal's face but by a reaction.
 
 **Reactions** `reactions` at the face, each written as an equation, or as `nu` with signed
 stoichiometric coefficients ($`\nu < 0`$ consumed, $`\nu > 0`$ produced by the forward reaction):
@@ -223,7 +223,8 @@ reaction at equilibrium: `k0` already holds the activation energy λ/4 there.
 
 **Interface recombination through traps** (SRH at a pinned face) replaces `k0` and `alpha` with
 `srh: { vn, vp, n1 }`, on a reaction consuming one negative and one positive species and making
-none, with no fixed participants, such as `'e-(left) + h+(right) = 0'`:
+none, with no fixed participants, such as `'e-(left) + h+(right) = 0'` (a carrier present on both
+sides needs its link too, `species: { 'e-': 'equilibrium', 'h+': 'equilibrium' }`):
 
 ```math
 r = \frac{n\,p\,(1 - e^{-A/RT})}{(n + n_1)/v_p + (p + p_1)/v_n}, \qquad p_1 = \frac{n\,p\,e^{-A/RT}}{n_1}
@@ -518,3 +519,41 @@ silicon), its face blocks it, and says so: `species: { 'e-': 'blocked' }`, a gat
 insulator's capacitance with nothing crossing. Left out, the face is refused, naming the contact:
 written as an electrode's face, a metal region on n-Si had passed nothing at any V, where its
 writer meant an ohmic contact.
+
+### Two silver electrodes in silver nitrate
+
+Each electrode is a metal region with the reaction at its face and a double layer: a Stern
+capacitor, and its diffuse layer below the grid in the strictly neutral solution. Silver's kinetics
+are fast, so the solution takes nearly all the voltage. Their measured rate is an apparent one, the
+double layer's effect in it already, so the zero charge is put at silver's rest, where the layer adds
+none (silver's own is [−0.7 V vs SHE](https://pmc.ncbi.nlm.nih.gov/articles/PMC7986653/)). The silver couple's redox level, read with the kit's
+[`level`](kit.md#reactions-and-half-reactions), sits at Nernst's potential against SHE's standard
+level (φ in water, with the library's μ°).
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { ohmic, half, level, SHE, aqueous, metal } from 'driftlet/kit';
+
+const silver = half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }); // μ of the element: 0 on table conventions
+const face = {
+  capacitance: { C: 0.2, zeroCharge: { E: 0, vs: { ...silver, at: { 'Ag+': 10 } } } }, diffuse: { epsr: 78.4 },
+  reactions: [{ ...silver, k0: 2.5, alpha: 0.26 }], // i₀ 24 A/cm² at 1 M Ag⁺, in HClO₄ (Tanaka and Tamamushi, Electrochim. Acta 9, 963 (1964))
+};
+const lib = aqueous(['H+', 'Ag+', 'NO3-'], { epsr: 0 });
+const r = compile({
+  T: 298.15,
+  library: [lib, metal('Ag')],
+  regions: [
+    { name: 'anode', material: 'Ag', length: 1e-6 },
+    { name: 'cell', material: 'water', length: 20e-6, c0: { 'H+': 1, 'Ag+': 10, 'NO3-': 11 } },
+    { name: 'cathode', material: 'Ag', length: 1e-6 },
+  ],
+  interfaces: { 'anode|cell': face, 'cell|cathode': face },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0.05 }) },
+  grid: { hmin: 0.1e-6, hmax: 1e-6 },
+}).solve();
+const mid = r.x.length >> 1, VT = (GAS_CONSTANT * 298.15) / FARADAY, E0 = lib.materials.water.species['Ag+'].mu0 / FARADAY; // E° from the library's μ°
+console.log(`I = ${r.terminals.right.current.toFixed(3)} A/m²`); // => 139.157 (silver dissolves on the right, plates on the left)
+// The silver couple's redox level against SHE's standard level (φ in water), mid-cell: Nernst.
+console.log((level(r, silver)[mid] - level(r, SHE, { standard: true })[mid]).toFixed(4), (E0 + VT * Math.log(r.c['Ag+'][mid] / 1000)).toFixed(4)); // => 0.6816, 0.6816
+```

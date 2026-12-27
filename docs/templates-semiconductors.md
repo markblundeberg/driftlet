@@ -21,7 +21,7 @@ import { compile, units, FARADAY, GAS_CONSTANT, EPS0 } from 'driftlet';
 import { ohmic, semiconductor, check } from 'driftlet/kit';
 import { lineChart, terminalCurve } from 'driftlet/plot';
 
-const lib = semiconductor('Si'), ND = units.perCm3(1e17), NA = units.perCm3(1e16), tau = 1e-7; // s, chosen
+const lib = semiconductor('Si', { T: 300 }), ND = units.perCm3(1e17), NA = units.perCm3(1e16), tau = 1e-7; // s, chosen
 const dev = compile({
   T: 300, // K; the library's data follow it
   library: [lib],
@@ -30,7 +30,7 @@ const dev = compile({
     { name: 'p', material: 'Si', length: units.um(1), acceptors: NA },
   ],
   contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, // e⁻ and h⁺ in equilibrium with a metal
-  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }], // L = √(Dτ) ≈ 19 µm ≫ 1 µm: a short diode
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }], // L = √(Dτ) ≈ 20 µm ≫ 1 µm: a short diode
   grid: { hmin: units.nm(1), hmax: units.nm(20) },
 });
 let s = dev.solve(); // cold: from the definition alone
@@ -47,7 +47,7 @@ const iv = terminalCurve(sweep, 'right', { label: 'simulated' }), ideal = { x: i
 const svg = lineChart([iv, ideal], { ylog: true }); // on a page: element.innerHTML = svg
 console.log(iv.ylabel, iv.y.map((I, k) => `${(I / ideal.y[k]).toFixed(2)}`).join(', ')); // => current into right (A/m²), 4.11, 1.54, 1.08, 1.00, 0.98
 // (at low bias pairs recombine at the traps in the depletion layer, a current that goes as e^(V/2V_T) and that Shockley leaves out)
-console.log(check(s).text); // where each carrier went, and the same device on a grid twice as fine
+console.log(check(s).text); // for you, not the page: where each carrier went, and the same device on a grid twice as fine
 ```
 
 ## a photodiode
@@ -55,8 +55,10 @@ console.log(check(s).text); // where each carrier went, and the same device on a
 Red light on a reverse-biased junction, and the share of the photons it takes that comes out as current. **The
 contacts decide it.** An `ohmic({ V })` pins both carriers, so a pair made near it recombines there, and the photocurrent
 climbs with the bias as the depletion layer widens: a bare metal does that. A real photodiode keeps the minority
-carriers off its metal with a heavily doped layer before each contact. Write that as a contact that takes one
-carrier, the electrons at the n side and the holes at the p, with `phi: 'uncharged'`.
+carriers off its metal with a heavily doped layer before each contact. Write that as a contact that takes its side's
+majority carrier alone, the electrons at the n side and the holes at the p, its `phi` a plate at the silicon's own neutral level. (With
+`phi: 'uncharged'` no field reaches the contact, and a depletion layer that gets there stops: at 1e14 cm⁻³ and 15 V the junction holds
+1.3 V of them, unsaid.)
 
 ```js
 import { compile, units, EPS0, FARADAY, GAS_CONSTANT } from 'driftlet';
@@ -76,8 +78,8 @@ const diode = (p, n) => compile({
   light: { beam: { material: 'Si', flux, alpha } },
   grid: { hmin: units.nm(1), hmax: units.nm(40) },
 });
-const uncharged = (carrier) => ohmic({ V: 0, carriers: [carrier], phi: 'uncharged' });
-const one = diode(uncharged('h+'), uncharged('e-')), both = diode(ohmic({ V: 0 }), ohmic({ V: 0 }));
+const takes = (carrier) => ohmic({ V: 0, carriers: [carrier], phi: { type: 'pinned', zeroCharge: 'neutral' } });
+const one = diode(takes('h+'), takes('e-')), both = diode(ohmic({ V: 0 }), ohmic({ V: 0 }));
 // Electrons out per photon taken, the dark current less: 1 is every pair collected.
 const collected = (dev, reverse, light = 1) => {
   const dark = dev.solve({ light: 0, V: { right: reverse } }), lit = dev.solve({ from: dark, light }); // the n side raised: reverse
@@ -91,13 +93,20 @@ console.log(`both at each: ${shares(both)}`); // => 0.642, 0.684, 0.761
 const { epsr, species: { 'e-': e, 'h+': h } } = lib.materials.Si, VT = (GAS_CONSTANT * T) / FARADAY, L = 5e-6;
 const Vbi = VT * Math.log((NA * ND) / (e.cRef * h.cRef * Math.exp(-h.mu0 / (GAS_CONSTANT * T))));
 const byHand = (reverse) => {
-  const w = Math.sqrt(((2 * epsr * EPS0 * (Vbi + reverse)) / FARADAY) * (1 / NA + 1 / ND)), a = 1e-6 - (w * ND) / (NA + ND), b = a + w;
+  const w = Math.sqrt(((2 * epsr * EPS0 * (Vbi + reverse)) / FARADAY) * (1 / NA + 1 / ND)), a = 1e-6 - (w * ND) / (NA + ND), b = Math.min(a + w, L);
   let out = 0, all = 0;
   for (let x = 0.5e-9; x < L; x += 1e-9) { const made = Math.exp(-alpha * x); all += made; out += made * Math.min(x / a, 1, (L - x) / (L - b)); }
   return out / all;
 };
 console.log(`by hand ${[0, 1, 5].map((V) => byHand(V).toFixed(3)).join(', ')}`); // => by hand 0.647, 0.687, 0.763
 ```
+
+**A lit bar** (a photoresistor) takes its majority carrier through such a contact at both ends. The minority then
+never leaves. In weak light at 0.1 V the gain is near the textbook's, lifetime over crossing time: 130 for 150, in 10 µm of 1e14 cm⁻³
+n-silicon at 1 µs. At 1 V the holes crowd at one end: 850 for 1500, or 480 to 1470 in stronger light. A real bar's ends let
+some out: 0.3 µm at 1e18 before each plain `ohmic({ V })` gives 270, and no more at 3 V.
+
+In an organic cell light makes excitons (a light's `makes: 'X'`), split at the donor/acceptor face by `'X = h+(left) + e-(right)'`.
 
 ## a Schottky diode
 
@@ -157,7 +166,7 @@ const mos = (zeroCharge) => ({
   library: [semiconductor('Si'), metal('Al')],
   materials: { SiO2: { epsr: 3.9, species: {} } }, // an insulator: no mobile species
   regions: [
-    { name: 'Si', material: 'Si', length: L, acceptors: NA },
+    { name: 'Si', material: 'Si', length: L, acceptors: NA }, // (an edit of L leaves the port's window where it was: edit both)
     { name: 'oxide', material: 'SiO2', length: tox },
     { name: 'gate', material: 'Al', length: units.nm(20) },
   ],
@@ -186,6 +195,12 @@ console.log(`flat band, theory: ${(1 / (1 + (Cox * LD) / (11.9 * EPS0))).toFixed
 
 The gate metal's charge is `r.electrodes['oxide|gate'].charge` (C/m²); `r.terminals.right.charge`, its wire's, is 0. Draw it with
 `bandDiagram(r, { energy: true, phi: ['oxide'] })`: across an insulator φ is the line to draw.
+
+Two things a page has to say. **At 0 V this gate already pulls:** aluminium's work function puts flat band at −0.93 V, so the
+silicon is depleted there; a page that wants "nothing yet at 0" sets the slider from `VFB`, or chooses `zeroCharge`. And from 1 V up
+the electrons are too dense for Boltzmann's statistics (`statistics.degenerate`, voltages up to 15 mV off at 2 V): for a strong gate, make the
+piece first, `const Si = semiconductor('Si')`, add `Si.materials.Si.statistics = [{ type: 'fermi-dirac', species: ['e-', 'h+'] }]`, and put `Si`
+in the library.
 
 ## a thin-film transistor (a capacitance along a channel)
 
@@ -240,6 +255,49 @@ area of electrode at node g is `C * (Vg - zeroCharge - s.phi[g])`; its total is
 An organic electrochemical transistor is the same with a volumetric capacitance C*:
 `area: 1 / t, capacitance: { C: Cstar * t }`.
 
+## a bipolar transistor
+
+Two junctions back to back, sharing a middle layer so thin that nearly every electron the emitter puts into it crosses to the
+collector. The base's wire is a port across the middle region that passes holes alone, and the few it supplies let many times as many
+electrons through. **At a working current most of those holes go back into the emitter;** the rest meet an electron on the way.
+
+```js
+import { compile, units, FARADAY } from 'driftlet';
+import { ohmic, semiconductor } from 'driftlet/kit';
+
+const dev = compile({
+  T: 300,
+  library: [semiconductor('Si')],
+  regions: [
+    { name: 'emitter', material: 'Si', length: units.um(1), donors: units.perCm3(1e18) },
+    { name: 'base', material: 'Si', length: units.um(1), acceptors: units.perCm3(5e16) },
+    { name: 'collector', material: 'Si', length: units.um(3), donors: units.perCm3(5e15) },
+  ],
+  contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 2 }) }, // the emitter's and the collector's
+  ports: { base: { region: 'base', terminal: 'h+', V: 0, species: { 'h+': 'equilibrium' } } }, // holes only, all across the base
+  bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: 1e-7, tauP: 1e-7 } } }],
+  grid: { hmin: units.nm(1), hmax: units.nm(50), ratio: 1.1 },
+});
+const gain = (r) => (r.terminals.right.current / r.terminals.base.current).toFixed(0);
+let s = dev.solve({ I: { base: 0 } });
+console.log(`no base current: ${s.terminals.right.current.toExponential(0)} A/m² leaks through`); // => 7e-3 A/m²
+for (const Ib of [1, 10, 100, 1000]) { // the collector's current against the base's, A/m²
+  s = dev.solve({ from: s, I: { base: Ib } });
+  const back = (-FARADAY * s.terminals.left.supply['h+']) / Ib, met = (FARADAY * s.bulkReactions[0].total) / Ib; // the base's holes: out at the emitter's wire, and spent
+  console.log(`base ${Ib}: collector ${s.terminals.right.current.toExponential(2)}, gain ${gain(s)} at ${s.terminals.base.V.toFixed(2)} V; ${(100 * back).toFixed(0)}% into the emitter, ${(100 * met).toFixed(0)}% met electrons`); // => 2.93e+1, gain 29 at 0.43 V; 37% into the emitter, 63% met, 5.14e+2, gain 51 at 0.50 V; 65% into the emitter, 35% met, 6.32e+3, gain 63 at 0.57 V; 81% into the emitter, 19% met, 6.76e+4, gain 68 at 0.63 V; 88% into the emitter, 12% met
+}
+let r = s; // that last base current held, the collector's voltage swept: flat, once past some 0.3 V
+for (const V of [0.5, 0.2, 0.1]) { r = dev.solve({ from: r, V: { right: V } }); console.log(`collector at ${V} V: ${(r.terminals.right.current / s.terminals.right.current).toFixed(2)} of it`); } // => 0.96 of it, 0.92 of it, 0.38 of it
+for (const [what, value] of [['length', units.um(0.5)], ['acceptors', units.perCm3(2.5e16)]]) {
+  const other = dev.edit({ [`regions/base/${what}`]: value });
+  console.log(`half the base's ${what}: gain ${gain(other.solve({ from: other.carry(s) }))}`); // => gain 167, gain 138
+}
+```
+
+A base half as thick, or half as doped, more than doubles the gain, until (by 0.15 µm) the junctions' layers meet and it conducts unasked. At a small current more of the holes meet
+electrons, in the junction, and the gain falls. Left out: the base's own resistance (a real wire is at its side), and the narrower gap
+of a heavily doped emitter.
+
 ## traps in a layer of holes alone (a space-charge-limited diode)
 
 An organic layer with holes and no dopant can't be neutral anywhere, so a `'bulk'` contact law
@@ -263,9 +321,9 @@ const lib = {
 };
 // Pinned contacts set the hole density at each edge: Nv at the anode, Nv·e^(−0.5 eV/kT) at the cathode.
 const contact = (barrier) => ({ V: 0, terminal: 'h+', species: { 'h+': 'equilibrium' }, phi: { type: 'pinned', zeroCharge: -barrier } });
-const diode = (traps) => compile({
+const diode = (traps) => compile({ // (without the reaction the trap level stays empty: no traps)
   T, library: [lib],
-  regions: [{ name: 'layer', material: 'org', length: 100e-9, c0: { T0: Nt / 2, 'T+': Nt / 2 } }],
+  regions: [{ name: 'layer', material: 'org', length: 100e-9, c0: { T0: Nt, 'T+': 0 } }],
   contacts: { left: contact(0), right: contact(0.5) },
   bulkReactions: traps ? [{ equation: 'h+ + T0 = T+', kf: { org: 1e6 } }] : [],
   grid: { hmin: 0.01e-9, hmax: 1e-9, ratio: 1.15 },
@@ -279,7 +337,7 @@ for (const V of [1, 3, 10]) {
   // Immobile traps in a steady state sit at their reaction's equilibrium at every node: T+/Nt = p/(p + p1).
   const off = Math.max(...s.c['h+'].map((p, g) => Math.abs(s.c['T+'][g] / Nt - p / (p + p1))));
   const J = s.terminals.left.current, mid = s.x.length >> 1;
-  console.log(`${V} V: J ${J.toExponential(3)} A/m², ${(J / f.terminals.left.current).toFixed(3)} of the trap-free; traps ${(100 * s.c['T+'][mid] / Nt).toFixed(1)}% full mid-layer; occupancy off p/(p + p1) by ${off.toExponential(1)}`); // => 0.050 of, 57.5% full, 0.260 of, 99.7% full, 0.796 of, 100.0% full
+  console.log(`${V} V: J ${J.toExponential(3)} A/m², ${(J / f.terminals.left.current).toFixed(3)} of the trap-free; traps ${(100 * s.c['T+'][mid] / Nt).toFixed(1)}% full mid-layer; occupancy off p/(p + p1) by ${off.toExponential(1)}`); // => 0.002 of, 57.5% full, 0.128 of, 99.7% full, 0.654 of, 100.0% full
 }
 ```
 
@@ -304,7 +362,7 @@ const dev = compile({
   library: [semiconductor('Si')],
   regions: [{ name: 'base', material: 'Si', length: units.um(10), acceptors: units.perCm3(1e15) }],
   contacts: {
-    left: ohmic({ carriers: ['e-'], phi: 'uncharged', V: 0 }), // takes electrons alone, and no field of its own
+    left: ohmic({ carriers: ['e-'], phi: 'uncharged', V: 0 }), // takes electrons alone, the minority here (so not `'neutral'`), and no field of its own
     right: ohmic({ carriers: ['h+'], phi: 'uncharged' }),
   },
   bulkReactions: [
@@ -386,13 +444,22 @@ for (const J of [1e4, 1e5, 1e6, 1e7]) { // 1 to 1000 A/cm²
   s = blue.solve({ from: s, I: { right: J } });
   console.log(`${J / 1e4} A/cm²: ${((100 * FARADAY * s.bulkReactions[0].total) / J).toFixed(1)}% of the pairs make light, ABC ${(100 * shining(J)).toFixed(1)}%`); // => 47.2%, 30.1%, 65.7%, 62.9%, 68.6%, 69.8%, 53.8%, 54.4%
 }
+const lamp = led(2.7); // as a page's slider turns it up, from 0 V
+s = lamp.solve();
+for (let V = 0.2; V < 2.75; V += 0.1) {
+  s = lamp.solve({ from: s, V: { right: V } });
+  if (V > 2.25) console.log(`${V.toFixed(1)} V: ${s.terminals.right.current.toExponential(0)} A/m², ${(FARADAY * s.bulkReactions[0].total).toExponential(0)} of it making light`); // => 2e+1 A/m², 5e-1 of, 2e+2 A/m², 2e+1 of, 3e+3 A/m², 1e+3 of, 8e+4 A/m², 5e+4 of, 2e+6 A/m², 1e+6 of
+}
 ```
+
+Held at a voltage it's dark to 2.3 V or so, then ten times brighter for every 60 mV, and slower past 2.7 V: open a page on a voltage where it shines, and
+draw the light against the voltage by its logarithm. (Under 1.8 V the grid is too coarse for the current, and says so: it's under a millionth of the lit one.)
 
 At low current the defects catch most pairs in a narrow strip where the electron and hole concentrations
 cross. Missing that peak raises the voltage needed for the same current, and with it the light. The layer's
 own grid costs ten extra nodes here. With the claddings' grid throughout, 0.2755% would read 0.3189%.
 
-Below some 10 A/cm² the n side leaves more electrons in the layer than ABC counts, and more of the holes
+Below some 10 A/cm² each side leaves more carriers in the layer than ABC counts, and more of the other's
 find one. The barriers matter: with one gap throughout (no steps), 0.3% of the pairs meet in the layer at 10
 A/cm², and the rest cross to the ohmic contacts. **At 10 A/cm² the voltage is below the gap, and that's
 right:** qV is a pair's free energy, and what the photon has beyond it comes from the lattice as heat. A

@@ -250,7 +250,7 @@ $`\Phi = c_{\max}\int D_{\mathrm{chem}}\,\mathrm{d}\theta`$ (the chemical diffus
 ($`d`$ = 1, 2, 3), so $`q_{\max} \approx (d+2)\,c_{\max}\int_{\bar\theta}^{1} D_{\mathrm{chem}}\,\mathrm{d}\theta\,/R`$:
 $`(d+2)Dc_{\max}(1-\bar\theta)/R`$ for an ideal host, and less for one whose ions attract, or whose curve
 has a plateau. (It takes $`\Phi(\bar\theta)`$ for the mean of $`\Phi`$, so it can be high: by up to 15% at the
-currents tried on the battery demo.) A smaller current, or a cutoff voltage tested between short calls, as in the example below.
+currents tried on the battery demo.) Take a smaller current, or stop at a cutoff voltage first, `until: { V: { right: { below: 3 } } }`.
 Past the limit the run still goes on from its last state at another current, 0 or turned round.
 
 Inside, the Li⁰ hops between neighbouring sites, a mean-field lattice-gas flux with mobility

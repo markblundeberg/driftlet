@@ -1,57 +1,80 @@
 # Templates: electrochemistry
 
-Electrodes, voltammetry, double layers, corrosion, membranes and batteries. Each block is a whole device that runs and
-prints its closed-form check; an electrode in a stirred solution is in [llms.txt](../llms.txt), and semiconductor
+Cells of two metals, voltammetry, double layers, corrosion, membranes and batteries. Each block is a whole device that runs and
+prints its closed-form check; an electrode in stirred water, on a page that plays, is in [llms.txt](../llms.txt), and semiconductor
 electrodes are with the [semiconductors](templates-semiconductors.md). Cells and nerves: [physiology](templates-physiology.md).
+A rate or a barrier that was measured has its source in a comment; the rest (sizes, rates without one) are chosen to show
+the effect. On a page, keep a line for what can't be trusted, `status.textContent = statusLine(r)`
+([the kit's](pages.md#the-status-line)), after every result.
 
-The definitions are plain data, as the [device reference](device.md) describes, and the helpers are
-the [kit](kit.md)'s. A rate or a barrier that was measured has its source in a comment; the rest (sizes, dopings,
-lifetimes, lamps, rates without one) are chosen to show the effect.
+## two metals and a load (a lemon battery, a fuel cell)
 
-On a page, keep a line for what can't be trusted: `status.textContent = statusLine(r)`
-([the kit's](pages.md#the-status-line)), after every result, an answer's or a failure's.
-
-## two silver electrodes in silver nitrate
-
-Each electrode is a metal region with the reaction at its face and a double layer: a Stern
-capacitor, and its diffuse layer below the grid in the strictly neutral solution. Silver's kinetics
-are fast, so the solution takes nearly all the voltage. Their measured rate is an apparent one, the
-double layer's effect in it already, so the zero charge is put at silver's rest, where the layer adds
-none (silver's own is [−0.7 V vs SHE](https://pmc.ncbi.nlm.nih.gov/articles/PMC7986653/)). The silver couple's redox level, read with the kit's
-[`level`](kit.md#reactions-and-half-reactions), sits at Nernst's potential against SHE's standard
-level (φ in water, with the library's μ°).
+Any cell between two pieces of metal: a reaction at each face, the liquid between, and a load, `V: 0` behind an `R`. Its open
+voltage is the difference of the two reactions' own; a current costs some of it at each reaction, some in the liquid, and
+`dissipation` says how much of each.
 
 ```js
-import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
-import { ohmic, half, level, SHE, aqueous, metal } from 'driftlet/kit';
+import { compile } from 'driftlet';
+import { ohmic, aqueous, metal, half, dissipation, H2O } from 'driftlet/kit';
 
-const silver = half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }); // μ of the element: 0 on table conventions
-const face = {
-  capacitance: { C: 0.2, zeroCharge: { E: 0, vs: { ...silver, at: { 'Ag+': 10 } } } }, diffuse: { epsr: 78.4 },
-  reactions: [{ ...silver, k0: 2.5, alpha: 0.26 }], // i₀ 24 A/cm² at 1 M Ag⁺, in HClO₄ (Tanaka and Tamamushi, Electrochim. Acta 9, 963 (1964))
-};
-const lib = aqueous(['H+', 'Ag+', 'NO3-'], { epsr: 0 });
-const r = compile({
+const cell = ([m1, m2], liquid, gap, left, right) => compile({ // two metals, the liquid between them (mM), the reaction at each
   T: 298.15,
-  library: [lib, metal('Ag')],
+  library: [aqueous(Object.keys(liquid), { epsr: 0 }), ...[...new Set([m1, m2])].map((m) => metal(m))],
   regions: [
-    { name: 'anode', material: 'Ag', length: 1e-6 },
-    { name: 'cell', material: 'water', length: 20e-6, c0: { 'H+': 1, 'Ag+': 10, 'NO3-': 11 } },
-    { name: 'cathode', material: 'Ag', length: 1e-6 },
+    { name: 'minus', material: m1, length: 1e-5 },
+    { name: 'liquid', material: 'water', length: gap, c0: liquid },
+    { name: 'plus', material: m2, length: 1e-5 },
   ],
-  interfaces: { 'anode|cell': face, 'cell|cathode': face },
-  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0.05 }) },
-  grid: { hmin: 0.1e-6, hmax: 1e-6 },
-}).solve();
-const mid = r.x.length >> 1, VT = (GAS_CONSTANT * 298.15) / FARADAY, E0 = lib.materials.water.species['Ag+'].mu0 / FARADAY; // E° from the library's μ°
-console.log(`I = ${r.terminals.right.current.toFixed(3)} A/m²`); // => 139.157 (silver dissolves on the right, plates on the left)
-// The silver couple's redox level against SHE's standard level (φ in water), mid-cell: Nernst.
-console.log((level(r, silver)[mid] - level(r, SHE, { standard: true })[mid]).toFixed(4), (E0 + VT * Math.log(r.c['Ag+'][mid] / 1000)).toFixed(4)); // => 0.6816, 0.6816
+  interfaces: { 'minus|liquid': { phi: 'uncharged', reactions: [left] }, 'liquid|plus': { phi: 'uncharged', reactions: [right] } },
+  contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) },
+  grid: { hmin: gap / 5000, hmax: gap / 50 },
+});
+// where the volts went: each part's power over the current; with the voltage left they make up the open one
+const lost = (r) => dissipation(r).parts.map((p) => [p.label, p.power / Math.abs(r.terminals.right.current)]).sort((a, b) => b[1] - a[1])
+  .slice(0, 2).map(([what, v]) => `${v.toFixed(3)} V to ${what}`).join(', ');
+const hydrogen = half('H+ + e- = H(g)', { 'H(g)': 0 }); // ½ H₂ at 1 bar
+
+// Zinc and copper in acid juice at pH 2, 5 mm apart, with zinc salt in it. The rates are chosen: hydrogen is slow on copper.
+const lemon = cell(['Zn', 'Cu'], { 'H+': 10, 'Zn2+': 100, 'Cl-': 210 }, 5e-3,
+  { ...half('Zn2+ + 2 e- = Zn(s)', { 'Zn(s)': 0 }), k0: 1e-4 }, { ...hydrogen, k0: 1e-6 });
+const open = lemon.solve({ I: { right: 0 } });
+console.log(`lemon, open: ${open.terminals.right.V.toFixed(3)} V`); // => 0.673 V
+for (const R of [10, 0.1]) { // the load times the metals' area: 0.1 Ω·m² is 1 kΩ on a square centimetre
+  const r = lemon.advance({ from: open, by: 60, V: { right: 0 }, R: { right: R }, promise: false }), { V, current } = r.terminals.right;
+  console.log(`${R} Ω·m² for a minute: ${V.toFixed(3)} V, ${(-current * V).toFixed(2)} W/m²; ${lost(r)}`); // => 0.579 V, 0.03 W/m²; 0.094 V to, 0.341 V, 1.16 W/m²; 0.311 V to
+}
+// Four in a row and a red lamp. Hold the cell's voltage, not its current: from open down to 0 each has an answer, and a current past what the
+// acid can bring has none. Then halve the way to where the two currents meet.
+const after = (V) => -lemon.advance({ from: open, by: 60, V: { right: V }, promise: false }).terminals.right.current; // A/m², a minute on
+const lamp = (V) => 1e-3 * Math.exp((V - 1.7) / 0.05), area = 3e-4; // a red LED's amps, by hand; m² of each metal
+let low = 0, high = open.terminals.right.V;
+for (let k = 0; k < 12; k++) { const V = (low + high) / 2; if (area * after(V) > lamp(4 * V)) low = V; else high = V; }
+console.log(`four in a row: ${(4 * low).toFixed(2)} V across the lamp, ${(1e3 * lamp(4 * low)).toFixed(2)} mA`); // => 1.65 V across the lamp, 0.37 mA
+
+// Hydrogen and oxygen on platinum with 50 µm of acid between them: a fuel cell, or turned round an electrolyser. The oxygen (at 1 bar) a step of
+// one electron too: four at once would count the acid's concentration four times.
+const oxygen = half('H+ + e- = ½H2O-¼O2', { '½H2O-¼O2': H2O / 2 });
+const fuel = cell(['Pt', 'Pt'], { 'H+': 1000, 'Cl-': 1000 }, 50e-6,
+  { ...hydrogen, k0: 1e-2 }, { ...oxygen, k0: 1e-8 }); // (118 mV a decade; the rates chosen)
+let s = fuel.solve({ I: { right: 0 } });
+console.log(`fuel cell, open: ${s.terminals.right.V.toFixed(3)} V`); // => 1.229 V
+for (const J of [100, 1000]) {
+  s = fuel.solve({ from: s, I: { right: -J } }); // out of the oxygen side
+  console.log(`${J / 10} mA/cm²: ${s.terminals.right.V.toFixed(3)} V; ${lost(s)}`); // => 0.633 V; 0.593 V to H+ + e- = ½H2O-¼O2, 0.490 V; 0.712 V to H+ + e- = ½H2O-¼O2
+}
+console.log(`turned round: ${fuel.solve({ I: { right: 1000 } }).terminals.right.V.toFixed(3)} V to split water`); // => 1.967 V
 ```
+
+The lemon's zinc gives its electrons easily and the acid takes them slowly at the copper, so the copper's side is where the
+voltage goes: a larger copper helps, a larger zinc hardly does. Later the acid beside it
+runs out too, and the voltage sags again. Left out: the air's oxygen, which a real lemon uses first, the zinc that the
+acid eats with nothing connected (give its face the hydrogen reaction too, and start by `advance()`: `solve()` ends at 0 V, the acid gone), and the double layers (`capacitance` on the faces),
+without which every jump is instant. A gas held at a face never runs out; dissolved oxygen that does, and the
+rust it makes, is [below](#corrosion-under-a-drop-an-electrode-spread-through-a-film).
 
 ## a cyclic voltammogram
 
-[llms.txt](../llms.txt)'s electrode in a stirred solution, driven by `triangle({ from, to, period })`:
+The electrode in stirred water of [llms.txt](../llms.txt)'s last template, driven by `triangle({ from, to, period })`:
 the period is 2|to − from| over the scan rate, the scan starts at `from` at t = 0 from a solve
 there, and the trace records a point every millivolt of sweep. For a diffusion peak
 (Randles–Ševčík) the stagnant layer must be well past $`\sqrt{D t_{\mathrm{scan}}}`$, a few
@@ -69,7 +92,7 @@ const dev = compile({
   T: 298.15,
   library: [aqueous(['H+', 'Cl-', 'Fe3+', 'Fe2+'], { epsr: 0 }), metal('Pt')],
   regions: [
-    { name: 'Pt', material: 'Pt', length: 1e-6 },
+    { name: 'Pt', material: 'Pt', length: 1e-9 },
     { name: 'layer', material: 'water', length: 250e-6, c0: bulk },
   ],
   interfaces: { 'Pt|layer': { phi: 'uncharged', reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 10 }] } },
@@ -93,14 +116,11 @@ const real = sweep(dev.edit({ 'interfaces/Pt|layer/reactions/0/k0': 0.05 }));
 console.log(`on platinum: peak ${real.peak.toFixed(2)} A/m², peaks ${real.apart} mV apart`); // => 20.67 A/m², peaks 100.0 mV apart
 ```
 
-The fast peak is 0.4% under Randles–Ševčík, 0.3 mV past its 28.5 mV (1.109 RT/F), and the peaks are
-58.0 mV apart, against 57.7 for a reversible wave reversed 300 mV past E½. On real platinum the couple is
-quasi-reversible at this rate: lower peaks, pushed apart. Each sweep is one call
-under the accuracy promise (about 1,500 steps, 5 s on a desktop CPU): a page animates the same
-sweep a frame at a time, one `advance` with `budgetMs` and `promise: false` per frame (llms.txt's
-Transients). The layer's resistance is in series, so a layer deep enough for a slider's slowest
+Theory puts the fast peak 28.5 mV (1.109 RT/F) past E½ and the peaks 57.7 mV apart. On real platinum the couple is
+quasi-reversible at this rate: lower peaks, pushed apart. Each sweep is one
+call (6 s; 1.5 with `promise: false`), played back from its trace. The layer's resistance is in series, so a layer deep enough for the slowest
 scan widens the peak spacing at its fastest, by several mV at 0.5 V/s through a millimetre of 1 M
-KCl, about a third of that in HCl: check the spacing at the fast end, or say on the page why it grows. A double layer
+KCl: check the spacing at the fast end. A double layer
 (`capacitance` with `zeroCharge`, and `diffuse`) adds the charging current, its C_dl in the
 impedance, and Frumkin's effect.
 
@@ -112,8 +132,7 @@ diffuse layer (`diffuse: { epsr }`; [faces next to a conductor](faces.md#faces-n
 The capacitance from `impedance()` at a low frequency has the classic minimum at the potential of
 zero charge, where the diffuse layer is thickest, and follows Stern and Gouy–Chapman in series,
 $`1/C = 1/C_H + 1/(\varepsilon\kappa\cosh(F\psi/2RT))`$, with the drop ψ the result reports. (The
-salt the layer takes in or gives up comes from the bath by diffusion: at 0.1 Hz across this
-100 µm it shows, 2e-5 at ±0.2 V.)
+salt the layer takes in or gives up comes from the bath by diffusion, so the frequency is low.)
 
 ```js
 import { compile, EPS0, FARADAY, GAS_CONSTANT } from 'driftlet';
@@ -145,6 +164,39 @@ for (const E of [-0.2, -0.1, 0, 0.1, 0.2]) {
 }
 ```
 
+## a supercapacitor (two porous electrodes)
+
+Carbon full of holes has tens of thousands of times the wall of a flat plate, and each square metre of it holds charge as the
+electrode above does. A port with a `capacitance` spread through a region is that carbon; the solution in the holes is the
+region. The charge reaches the back of each electrode last, through the holes: twice as thick holds twice as much and takes
+three times as long.
+
+```js
+import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
+import { aqueous } from 'driftlet/kit';
+
+const T = 298.15, C = 0.1, a = 5e8, gap = 25e-6, wires = 1e-5; // 10 µF/cm² of carbon wall, 5e8 m² of it in a cubic metre (chosen); the separator, m; Ω·m²
+const salt = { 'K+': 1000, 'Cl-': 1000 }, lib = aqueous(['K+', 'Cl-'], { epsr: 0 }), { 'K+': K, 'Cl-': Cl } = lib.materials.water.species;
+K.D /= 5; Cl.D /= 5; // slower in the pores (chosen; here in the separator too)
+const kappa = (FARADAY ** 2 * 1000 * (K.D + Cl.D)) / (GAS_CONSTANT * T);
+const plate = (region) => ({ region, V: 0, area: a, capacitance: { C, zeroCharge: 0 } }); // all of the region: carbon and solution at every x
+for (const L of [50e-6, 100e-6, 200e-6]) {
+  const dev = compile({
+    T, library: [lib],
+    regions: [{ name: 'minus', material: 'water', length: L, c0: salt }, { name: 'gap', material: 'water', length: gap, c0: salt }, { name: 'plus', material: 'water', length: L, c0: salt }], // no contacts: sealed
+    ports: { minus: plate('minus'), plus: plate('plus') },
+    grid: { hmin: 0.5e-6, hmax: 4e-6 },
+  });
+  const run = dev.advance({ from: dev.solve(), by: 100, V: { plus: 1 }, R: { plus: wires }, promise: false, record: { times: Array.from({ length: 121 }, (_, k) => 1e-4 * 10 ** (k / 20)) } });
+  const { t, terminals } = run.trace, Q = terminals.plus.passed, half = t.findIndex((_, k) => Q[k] > Q.at(-1) / 2);
+  const full = (a * C * L) / 2, ohms = wires + (gap + (2 * L) / 3) / kappa; // per volt, two in series; each pore a third of its resistance
+  console.log(`${L * 1e6} µm: ${Q.at(-1).toFixed(0)} C/m² at 1 V (a·C·L/2: ${full.toFixed(0)}), half of it in ${(1e3 * t[half]).toFixed(0)} ms, ${(t[half] / (full * ohms)).toFixed(2)} of capacitance times resistance`); // => 1242 C/m², in 25 ms, 0.68 of, 2483 C/m², in 71 ms, 0.70 of, 4967 C/m², in 224 ms, 0.71 of
+}
+```
+
+Left out: ions too big for the narrowest holes, leakage, and the volt or so past which water splits. A sealed neutral cell needs
+its wires' `R`: a jump of `V` with nothing in series refuses (`advance.jump`).
+
 ## corrosion under a drop (an electrode spread through a film)
 
 A **port with reactions** is an electrode spread through a strictly neutral region: a metal under
@@ -156,8 +208,8 @@ reaction Butler–Volmer per area, and a `capacitance` the double layer. A
 a drop, $`A = 2\pi r\,h(r)`$, and currents and amounts become totals (A, mol).
 
 The drop thins toward its rim, so the iron's area per volume (1/h) and the O₂ supply through its
-top ($`D c_{\mathrm{sat}}/h^2`$) vary along x. In 2.0.0 a port's `area` and a bulk reaction's `kf` are
-single numbers (profiles are 2.x), so the drop is cut into rings: each a region of its own copy of
+top ($`D c_{\mathrm{sat}}/h^2`$) vary along x. A port's `area` and a bulk reaction's `kf` are
+single numbers, so the drop is cut into rings: each a region of its own copy of
 the water (a rate constant is per material) over its own stretch of iron, a port at its mid-radius
 height. Every ring's port held at `V: 0` makes them one metal.
 
@@ -165,8 +217,8 @@ height. Every ring's port held at `V: 0` makes them one metal.
 import { compile, GAS_CONSTANT } from 'driftlet';
 import { aqueous, polarization, H2O } from 'driftlet/kit';
 
-// Salt water on iron: a drop 3 mm across. The iron dissolves and reduces O₂, which comes in from
-// the air through the drop's top, fastest at the thin rim: the centre corrodes, the rim doesn't.
+// Salt water on iron: a drop 6 mm across. The iron dissolves everywhere, about evenly, and reduces O₂, which comes in from
+// the air through the drop's top, fastest at the thin rim: so the centre is a net anode and the rim the cathode.
 // (The k0 are illustrative, chosen to put the iron in the range of steel in sea water, about −0.4 V vs SHE.)
 const T = 298.15, RT = GAS_CONSTANT * T, R = 3e-3, h0 = 1e-3, cO2 = 0.26, D = 2e-9;
 const height = (r) => Math.max(h0 * (1 - (r / R) ** 2), 0.02 * h0); // the drop's
@@ -212,10 +264,10 @@ const evans = polarization(sol, { port: 'ring0', x: 0 }, levels);
 evans.reactions.forEach((rx, q) => console.log(`${reactions[q].equation}: ${rx.current.map((i) => i.toFixed(2)).join(', ')} A/m²`)); // => -0.51, -0.05, 0.18, 1.36, -2.32, -0.88
 ```
 
-The centre rings are anodes and the rim the cathode, their currents summing to zero. Within a ring
-each node can be a net anode or cathode too: `sol.ports[name].nodeCurrent` reads which. Species can
-take an electrode's surface sites (`surface`, Langmuir coverages), and a reaction with
-`bare: true` runs only on bare metal: a passive film
+The centre rings are net anodes and the rim the cathode, their currents summing to zero, though the iron dissolves about as fast under
+all six (0.54 A/m² at the centre, 0.53 at the rim): what differs is the O₂. Within a ring the sign of `sol.ports[name].nodeCurrent` tells
+anode from cathode, node by node. A real rim is spared by the film its OH⁻ lets form: for that, species that take surface sites
+(`surface`) and a reaction with `bare: true`, on bare metal only
 ([an electrode's surface](terminals.md#an-electrodes-surface-adsorbates-and-passive-films)).
 
 ## a concentration cell with transference
@@ -280,12 +332,11 @@ import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
 import { bath, aqueous, IONS } from 'driftlet/kit';
 
 const T = 298.15, still = 100e-6, ions = ['Na+', 'Cl-'], salt = (c) => ({ 'Na+': c, 'Cl-': c });
-const water = aqueous(ions, { epsr: 0 }); // strictly neutral
-// 1 M of fixed anions, ions a tenth as fast as in water: near a Nafion's, chosen
-const membrane = aqueous(ions, { material: 'membrane', epsr: 0, D: Object.fromEntries(ions.map((s) => [s, IONS[s].D / 10])) });
+// strictly neutral, and in the membrane ions a tenth as fast as in water: near a Nafion's, chosen, as its 1 M of fixed anions is
+const slow = aqueous(ions, { material: 'membrane', epsr: 0, D: { 'Na+': IONS['Na+'].D / 10, 'Cl-': IONS['Cl-'].D / 10 } });
 const dev = compile({
   T,
-  library: [water, membrane],
+  library: [aqueous(ions, { epsr: 0 }), slow],
   regions: [
     { name: 'dilute', material: 'water', length: still }, // the still water beside the membrane; the stirred salts are the baths
     { name: 'membrane', material: 'membrane', length: 180e-6, fixedCharge: -1000 * FARADAY }, // C/m³
@@ -303,6 +354,8 @@ for (const V of [0, 0.1, 0.2, 0.3, 0.5, 1]) { // the dilute side positive: salt 
 }
 const perfect = (2 * FARADAY * IONS['Na+'].D * 10) / still, leak = FARADAY * s.flux['Cl-'][0] * (1 + IONS['Na+'].D / IONS['Cl-'].D);
 console.log(`the limit: ${perfect.toFixed(1)} for a perfect membrane, ${(perfect - leak).toFixed(1)} with this one's leak`); // => 25.7 for a perfect membrane, 28.3 with
+const open = dev.edit({ 'regions/membrane/fixedCharge': 0 }).solve({ I: { left: 0 } }); // the filter gone: two waters that meet, a river and the sea
+console.log(`with no fixed charge ${(1e3 * open.terminals.left.V).toFixed(1)} mV: Cl⁻ is the quicker, and gets ahead`); // => -12.3 mV
 ```
 
 The membrane isn't what limits the current: the water beside it is, so stirring (a thinner layer) raises the
@@ -310,9 +363,8 @@ limit and a better membrane doesn't. **Past the limit this curve is flat and a r
 water beside the membrane starting to swirl in the strong field (not 1D) and to split: say so where the
 plateau is drawn. An anion-exchange membrane is the same with `fixedCharge` positive; a cell of both,
 alternating, desalts. A bipolar membrane is one of each, back to back, with H⁺ and OH⁻ besides and an ε > 0
-where they meet. What it passes is set by how fast water breaks up in that seam, which the field and a
-catalyst speed up by a factor nothing here computes: at a factor you choose, its current climbs gently with
-the voltage, as the seam widens, with no sudden onset.
+where they meet. What it passes is set by how fast water breaks up in that seam, sped up by
+the field and a catalyst by a factor nothing here computes.
 
 ## a battery's electrolyte at a current, changed while it runs
 
@@ -335,11 +387,11 @@ let dev = compile({
   grid: { hmin: 0.1e-6, hmax: 1e-6 }, // fine throughout: the last salt at an end sets the voltage
 });
 
-// On a page: one frame per requestAnimationFrame. The current goes in each call, since live().set() solves for the
-// steady state, and a slider that changes the cell is an edit, the salt carried across with its clock.
+// The current goes in each call, since live().set() solves for the steady state, and a slider that changes the
+// cell is an edit, the salt carried across with its clock.
 let s = dev.solve(); // at rest
 const run = (by, J) => { // J in A/m² (10 A/m² is 1 mA/cm²): + into the right electrode, deposited on the left
-  const r = dev.advance({ from: s, by, I: { right: J }, promise: false }); // (a page adds budgetMs: 10)
+  const r = dev.advance({ from: s, by, I: { right: J }, promise: false });
   if (r.ok) s = r; // a refusal leaves s the last good frame: say r.reason, and stop the clock
   return r;
 };
@@ -366,69 +418,76 @@ console.log(`the salt runs out at ${(s.time - start).toFixed(1)} s; Sand's time 
 
 ## a battery particle discharging
 
-A battery's insertion electrode is a conductor holding neutral Li⁰ on a lattice of `cMax` sites,
+An insertion electrode is a conductor holding neutral Li⁰ on a lattice of `cMax` sites,
 described by its OCV curve ([statistics](statistics.md)): here one particle of a cathode, a sphere,
-the single-particle model, with a real NMC811's size, sites, diffusivity and rate. Its curve is an ideal
-solution's instead, flat near 4 V, so that the answers have a closed form. Li⁺ comes in from the electrolyte through a port's reaction at the
-surface; the electrons come in through the current collector, a contact there too (so the current
-into the device is negative to discharge a cathode). With no steady state while a current flows,
-it's `advance()`d, `until` its voltage is down to a cutoff. Inserting into a host, the
-reaction's transition state takes a vacant site: $`i_0 = F k_0\,\theta^\alpha(1-\theta)^{1-\alpha}`$ at
-a filling θ, so half of F·k0 at θ = ½, 3.4 A/m² here: at 1C the crossing and the diffusion each take tens of mV,
-which the voltage halfway is split into below. Where the curve slopes more than an ideal solution's, the lithium spreads
-faster than `D`, by $`\theta(1-\theta)\,(F/RT)\,|dE/d\theta|`$: 1 here, 10 for a volt across the range at θ = ½.
-To charge it as a phone is charged, turn the current round `until` V is `{ above: … }`, then hold that `V` `until` the
-`current` is `{ below: … }` a twentieth.
+with a real NMC811's size, sites, diffusivity and rate. (A cathode fills as the phone is used.) Li⁺ comes
+in from the electrolyte through a port's reaction at the surface; the electrons come in through the current collector, a contact there
+too (so the current into the device is negative to discharge a cathode). A held current has no steady state here, so it's `advance()`d,
+`until` a voltage, never `solve()`d or `live().set()`. A whole cell's voltage is its cathode's less its anode's, two such particles at
+one current (graphite's flat curve is refused as it stands; the refusal says what to add).
+
+Published numbers have the curve's effects in them. The device puts those in itself, and nothing warns if they're in twice:
+
+- **`D`.** Lithium spreads faster than `D` by $`x(1-x)\,(F/RT)\,|dE/dx|`$ at a filling x, which a published D has in it already: divide by
+  it. On this cathode's measured curve it is 24 when charged, 14 half way and 3 when flat, so no one `D` serves a page that goes from
+  empty to full: its slow end comes out far too fast or too slow. **So the curve here is an ideal one, stretched** to the real one's
+  voltage at both ends (up to 0.15 V high between, and near flat some twice too steep:
+  what sags or comes back there reads double): n = 8.8 times faster at every filling, and `D / n` spreads as the published D does.
+  (A page about the curve's shape gives `ocv` the measured points, and a `D` right at one filling.)
+- **`mu0`** picks the filling where the port's reaction goes at `k0`'s rate, $`i_0 = F k_0 \sqrt{x(1-x)}`$: a tenth of the filling away it's five times off
+  or more, too fast where fuller. So take it at the surface's filling where the page looks: at the charged end for a charge's limit, by
+  an edit when the current goes off.
 
 ```js
 import { compile, FARADAY, GAS_CONSTANT } from 'driftlet';
 
-const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY;
+const T = 298.15, VT = (GAS_CONSTANT * T) / FARADAY, logit = (x) => Math.log(x / (1 - x));
 // NMC811 in an LG M50 cell (Chen et al., J. Electrochem. Soc. 167, 080534 (2020), as PyBaMM has it): m, m²/s, mol/m³ of sites
-const R = 5.22e-6, D = 4e-15, cMax = 63104, x0 = 0.1, skin = 10e-9; // (x0 the starting fill; skin the window's depth, m)
+const R = 5.22e-6, D = 4e-15, cMax = 63104, skin = R / 500; // (skin: the window's depth, thin)
 const k0 = (3.42e-6 * Math.sqrt(1000) * cMax) / FARADAY; // its i₀ = 3.42e-6 √(c_e c (cMax − c)), in 1 M Li⁺: 7.1e-5 mol/(m²·s)
-const E = (x) => 4 - VT * Math.log(x / (1 - x)), xs = Array.from({ length: 99 }, (_, k) => (k + 1) / 100);
-const ocv = { x: xs, E: xs.map(E) }; // V against Li: an ideal solution's
-const dev = compile({
+const full = 0.261, empty = 0.9, top = 4.3, bottom = 3.57; // the share of its sites filled when charged and when flat; its volts against Li there
+const n = (top - bottom) / (logit(empty) - logit(full)) / VT, E = (x) => top - n * VT * (logit(x) - logit(full)); // at rest, at a filling x
+const mu0 = (x) => -FARADAY * (E(x) + VT * logit(x)); // the crossing's rate is k0's at this filling of the surface
+const xs = Array.from({ length: 99 }, (_, k) => (k + 1) / 100);
+const particle = (x0) => compile({ // x0: the filling it starts at
   T,
   species: [{ name: 'Li', z: 0 }, { name: 'e-', z: -1 }, { name: 'Li+', z: 1 }],
-  materials: {
-    // mu0 near μ on the curve (−F·E at half full): the reaction's rate reads the activity against it
-    host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D, mu0: -4 * FARADAY, cMax, ocv } } },
-  },
+  materials: { host: { conductor: { species: 'e-', conductivity: 100 }, inserted: { Li: { D: D / n, mu0: mu0(full), cMax, ocv: { x: xs, E: xs.map(E) } } } } },
   geometry: { type: 'spherical', r0: 0 }, // x is the radius; currents are totals (A)
   regions: [{ name: 'particle', material: 'host', length: R, c0: { Li: x0 * cMax } }],
   contacts: { right: { terminal: 'e-', species: { 'e-': 'equilibrium' }, I: 0 } }, // the collector; the centre sealed
   ports: { electrolyte: { region: 'particle', window: [R - skin, R], terminal: 'Li+', area: 1 / skin, V: 0, reactions: [{ equation: 'Li+ + e- = Li', k0 }] } },
   grid: { hmin: R / 400, hmax: R / 40 },
 });
-const volts = (r) => r.terminals.right.V - r.terminals.electrolyte.V; // the cell's voltage against Li
-const rest = dev.solve(); // at open circuit, keeping its c0
-console.log(`rest ${volts(rest).toFixed(4)} V, OCV ${E(x0).toFixed(4)}`); // => 4.0565, 4.0565
-const Q = FARADAY * cMax * (4 / 3) * Math.PI * R ** 3, mV = (v) => (1e3 * v).toFixed(1); // C per unit x
+const volts = (r) => r.terminals.right.V - r.terminals.electrolyte.V, mV = (v) => (1e3 * v).toFixed(0); // the cell's voltage against Li
+const Q = (empty - full) * FARADAY * cMax * (4 / 3) * Math.PI * R ** 3, I = Q / 3600; // C between full and flat; A at 1C, an hour of it
+const i = I / (4 * Math.PI * R * R), crossing = (C, x) => 2 * VT * Math.asinh((C * i) / (2 * FARADAY * k0 * Math.sqrt(x * (1 - x)))); // V, by C i = 2 i₀ sinh(η/2V_T)
+const quick = { promise: false }; // each step's accuracy alone, for a page
+
+const dev = particle(full), rest = dev.solve(); // at open circuit, keeping its c0
+console.log(`rest ${volts(rest).toFixed(3)} V`); // => 4.300 V
 for (const C of [0.2, 1, 5]) {
-  const I = -(C * (1 - x0) * Q) / 3600, i = -I / (4 * Math.PI * R * R), q = i / FARADAY; // a C-rate; A/m² of its surface; the flux in, mol/(m²·s)
-  const run = (from, to) => { // to a time, or to the cutoff if that comes first
-    const r = dev.advance({ from, to, I: { right: I }, until: { V: { right: { below: 3.7 } } } });
-    if (!r.ok) throw new Error(r.reason);
-    return r;
-  };
-  let s = run(rest, 1800 / C), halfway = '';
-  if (!s.stopped) {
-    // Halfway: a constant flux q into a sphere of constant D makes a quasi-steady parabola, the surface qR/(5D)
-    // above the mean, once t ≫ R²/(π²D) (700 s here), and i = 2 i₀ sinh(η/2V_T) crosses it. (An ideal host's chemical diffusivity is D.)
-    const mean = (1 + x0) / 2, x = mean + (q * R) / (5 * D * cMax), eta = 2 * VT * Math.asinh(i / (2 * FARADAY * k0 * Math.sqrt(x * (1 - x))));
-    halfway = `; halfway ${mV(E(mean) - volts(s))} mV down, ${mV(E(mean) - E(x))} of it diffusion and ${mV(eta)} the surface's reaction`;
-    s = run(s, 7200 / C);
-  }
-  console.log(`${C}C: ${((100 * (-I * s.time)) / Q / (1 - x0)).toFixed(0)}% of the capacity${halfway}`); // => 97%, 6.4 mV, 2.4 of, 4.0 the, 87%, 32.7 mV, 12.3 of, 20.6 the, 48%
+  const r = dev.advance({ from: rest, by: 7200 / C, I: { right: -C * I }, until: { V: { right: { below: bottom + crossing(C, empty) } } }, ...quick }); // (mu0(full) lets it cross free when flat, so add it)
+  console.log(`${C}C: ${((100 * C * I * r.time) / Q).toFixed(0)}% of it before ${bottom} V`); // => 97%, 86%, 46%
 }
+// Used at 1C for half an hour, then switched off: what the crossing took is back at once, what the spreading took creeps back.
+const s = dev.advance({ from: rest, by: 1800, I: { right: -I }, ...quick });
+const now = dev.edit({ 'materials/host/inserted/Li/mu0': mu0(s.c.Li.at(-1) / cMax) }), on = now.advance({ from: now.carry(s), by: 1, I: { right: -I }, ...quick });
+// By hand: a flux q into a sphere makes a parabola, the surface qR/(5D) above the mean, once t ≫ R²/(20D) (340 s here).
+const q = i / FARADAY, mean = (full + empty) / 2, x = mean + (q * R) / (5 * D * cMax);
+console.log(`${mV(E(mean) - volts(on))} mV down; by hand ${mV(E(mean) - E(x))} to spread and ${mV(crossing(1, x))} to cross`); // => 91 mV down; by hand 77 to spread and 15 to cross
+for (const wait of [0.01, 60, 600, 3600]) console.log(`off for ${wait} s: ${mV(volts(now.advance({ from: on, by: wait, I: { right: 0 }, ...quick })) - volts(on))} mV back`); // => 15 mV, 49 mV, 85 mV, 91 mV
+// Charged: a steady current until 4.3 V, then that voltage held until the current is a tenth, and a twentieth.
+const flat = particle(empty), held = (from, share) => flat.advance({ from, by: 36000, V: { right: top }, until: { current: { right: { below: share * I } } }, ...quick });
+const push = flat.advance({ from: flat.solve(), by: 7200, I: { right: I }, until: { V: { right: { above: top } } }, ...quick });
+const tenth = held(push, 0.1), done = held(tenth, 0.05), min = (a, b = 0) => ((a.time - (b.time ?? 0)) / 60).toFixed(0);
+console.log(`${min(push)} min at full speed, to ${((100 * I * push.time) / Q).toFixed(0)}%; the rest takes ${min(done, push)}, its last halving ${min(done, tenth)}, by hand ${((Math.LN2 * R * R) / (Math.PI ** 2 * D) / 60).toFixed(0)}`); // => 51 min at full speed, to 86%; the rest takes 31, its last halving 9, by hand 8
 ```
 
-At 5C the surface fills while the particle's middle is as empty as it began, so the voltage reaches the
-cutoff before halfway. The `mu0` matters: left at 0, 4 V from the curve, the reaction's exchange rate is
-about e⁻⁷⁸ of `k0`, nothing can pass, and the first `advance` refuses at t = 0, naming the `mu0`
-(`advance.jump`).
+At 5C the surface fills while the middle is as empty as it began, so over half the charge stays in. The lithium still spreading is most of the
+loss, and the slow end of a charge. A particle model solved apart from driftlet gives 97, 86, 44%; 92 mV down, 15 of it back at once and 50 in a
+minute, and a charge of 51 + 32 minutes. (A real cell loses more in its liquid and
+other electrode; its double layers spread the first jump over milliseconds.)
 
 ## a film that ions and electrons enter (electrochromic)
 
@@ -479,11 +538,9 @@ const held = run(3600, { I: { left: 0 } }), x = clear + Q / (FARADAY * cMax * L)
 console.log(`an hour disconnected: ${held}, at ${s.terminals.left.V.toFixed(3)} V; the curve ${E(x).toFixed(3)}`); // => 8% of the light, filled to 0.352, at 2.479 V
 ```
 
-A separate integration of the same diffusion gives the same three fillings within 0.001. Disconnected, the
+Disconnected, the
 tint stays while the voltage climbs back to the curve's, as the Li⁺ evens out through the film: **it's the
-charge that tints.** The voltage says how far it would go, the current how fast it's going. A real window
+charge that tints.** A real window
 fades over hours or days by what isn't here, electrons leaking through the electrolyte; and it has a second
 film that gives up the Li⁺ this one takes, so half the voltage story is the other film's. A whole pane
-darkens from its edges in, over minutes, because the clear conductor's sheet resistance is in the way:
-sideways, another problem. Any mixed conductor with one side that blocks ions and one that feeds them is
-this device.
+darkens from its edges in, over minutes, because the clear conductor's sheet resistance is in the way.
