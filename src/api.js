@@ -24,7 +24,8 @@
 // need from: a steady state (a solve's or a branch's), and never solve for you.
 // A wrong call (an unknown option, the wrong type, from undefined, a foreign state, a 1.x spelling)
 // throws a CallError naming the fix; a call that runs and can't answer returns ok: false with its
-// reason. A result's done is true for every ok result a budget didn't stop.
+// reason. solve, advance and branch, which take a budgetMs, also return done: true on an ok result
+// unless the budget stopped it.
 // A result's readouts are lazy (one solution() on first read). On a failed result each
 // readout it lacks, and its state, throws a ResultError naming the reason when read; those
 // getters are not enumerable, so a failed result logs, spreads and posts. A partial result keeps

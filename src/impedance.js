@@ -72,8 +72,8 @@
 // and iω·F·z·δn of a store whose balance and Gauss rows sit on either side: a conductor's surface charge):
 // Σ_i z_i·(each balance row) + iω·(Gauss row) is zero at every node. So the left terminal's
 // current is read at its readback, at minus the right one's, and at each cut, each from the same
-// channel slopes. A reading's round-off is
-// the same functional applied term by term in absolute value to the solve's last correction
+// channel slopes. A reading's round-off is that reading
+// applied, term by term in absolute value, to the solve's last correction
 // (operator.js: the correction at the returned iterate, its error estimate component by
 // component), plus its rounding: an estimate, not a bound. The reading of least round-off is
 // reported (points[q].readAt), and every other must agree with it within ten times their two
@@ -83,7 +83,7 @@
 //
 // Each frequency is ok when its factor (probed: a singular pencil is refused, never solved) and
 // every column's solve converged, each current's round-off is within currentTol of its size, and
-// the readings agree. Where an exact zero is an answer, and where it is refused, is said beside the readings, below. An ω > 0 whose product with the device's
+// the readings agree. Where an exact zero is an answer, and where it is refused, is said where each terminal's current is chosen, below. An ω > 0 whose product with the device's
 // smallest storage coefficient is below 2^-1022/ε (~1e-292) is refused: products there lose their
 // digits to the subnormal range. A Z = 1/Y beyond
 // the double range is refused too (Y is kept). Otherwise points[q] says why, and its Y, Z, currents

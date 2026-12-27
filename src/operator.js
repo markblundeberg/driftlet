@@ -43,7 +43,7 @@
 //   the slot W = A⁻¹B amplifies most into the border. A block that cannot be factored at all is
 //   refused with a thrown, labelled error. Otherwise digits never refuse on their own. With probe (true, the default) the factor instead refines one fixed
 //   generic right-hand side, scaled to each row's coefficients, which a singular operator cannot
-//   satisfy, where a consistent one would come back with an arbitrary null component. If that stalls, the same slot moves into
+//   satisfy, where a consistent one would come back with an arbitrary null component. If that stalls, the slot W amplifies most moves into
 //   the border, and
 //   with the budget spent the factor is refused, singular to working precision. The probe costs two
 //   substitutions and an action. probe: 'report' probes and records the answer without refusing

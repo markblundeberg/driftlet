@@ -10,7 +10,7 @@ yours to give. (The one exception is a [curated cell](#a-curated-cell-ionmongers
 from a published parameter set, with that code's own results to check a run against.) Every helper returns plain
 data (JSON-able, so it can be printed, edited and posted to a Worker), or a number or array read from a result,
 and refuses a bad argument with a `KitError` that names the fix; `live()` and `particles()` return objects with methods. Nothing here solves
-or compiles but `check(r)`, which solves the result's device again, and `describe(def)`, which compiles it.
+or compiles but `check(r)`, which solves the result's device again, `describe(def)`, which compiles it, and `live(def)`, a device of its own.
 
 The definition itself is written directly ([its page](definition.md)). 1.x's kit built it for you (`build`,
 `layer`, `injector`, …); those helpers are retired, and each throws its 2.0 form

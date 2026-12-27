@@ -88,7 +88,7 @@ exact action, so the factor only has to be good enough to converge.
   mesh.
 - **Pivots.** The interior is block LU with static pivots. A pivot that lost 14 digits moves its
   slot into the border, whose Schur complement is formed beside the magnitudes it cancels; a factor
-  still losing 15 is refused as singular.
+  still losing 15 is suspect, and the probe below decides.
 - **Rejected: trusting the pivots' digits alone.** They miss rounding that accumulates across
   blocks, and they flag regular operators too. So `factor` also refines one generic right-hand side,
   which a singular operator can't satisfy, and where that fails moves the slot `A⁻¹B` amplifies most

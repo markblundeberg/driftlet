@@ -438,7 +438,7 @@ What the factor can't do it says, rather than returning noise:
   $`\log_{10}(\sum|\mathrm{terms}|/|\mathrm{pivot}|)`$. A pivot that lost 14 digits or more moves its slot
   into the border, where the Schur complement is formed beside the magnitudes it cancels; a Schur
   complement still losing 15 moves the slot $`A^{-1}B`$ amplifies most; a factor that can't get
-  under that is refused as singular to working precision.
+  under that is suspect, and the probe decides.
 - **The probe.** Per-pivot digits miss rounding that accumulates across blocks (a floating chain
   of 2,000 nodes ends on a pivot 1e-15 of its own terms). So a factor also refines one fixed generic
   right-hand side, which a singular operator can't satisfy, and moves a slot into the border, or

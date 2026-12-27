@@ -33,12 +33,12 @@
 // put the extended law's accuracy near 0.1 M and the limiting law's near 1e-3 M, from memory; a 1:1
 // salt at a = 4 Å in water reaches κa = 1 at 0.58 M, and the limiting law |ln γ| = 1 at 0.72 M.)
 // cautions reports each model's worst node past either, never refuses.
-// Not a bound on a resolved layer's non-neutrality (its unipolarity). Against the one-loop self-energy of a point ion in the
+// (i) and (ii) don't bound a resolved layer's non-neutrality (its unipolarity): DH is the weak-coupling limit of a
+// unipolar fluid too (test/statistics-seams.test.js has the algebra). Against the one-loop self-energy of a point ion in the
 // layer's own profile (−∇²G + κ²(x)G = 4πℓ_Bδ, by a transverse Fourier transform and 1D Green's
 // functions: test/statistics-seams.test.js), the local −z²ℓ_Bκ(x)/2 stays within 11% through
 // Gouy–Chapman layers up to an 8 V_T drop, the local Debye length shrinking as the ions crowd
-// (λ_local·|∇ln I| ≤ √2 in Gouy–Chapman). What is
-// larger is the wall itself, which no statistics here carries: screened from one side only, a point
+// (λ_local·|∇ln I| ≤ √2 in Gouy–Chapman). What is larger than that 11% is the wall itself, which no statistics here carries: screened from one side only, a point
 // ion's DH energy at contact is 2/3 of the bulk's whether or not the wall is charged, and an image
 // charge (a metal's or a dielectric's) is larger still. A unipolarity bound would point at the wrong
 // variable.
@@ -71,8 +71,9 @@
 // lnGamma, kappaA, ionic (mol/m³); severity max(|ln γ|, κa)), ideal electrons or holes past
 // DEGENERATE ('statistics.degenerate': species, ratio c/c_ref = severity), each solution region whose
 // ideal solutes sum past CONCENTRATED at some node ('statistics.concentrated': total (mol/m³), species
-// { name: c } at that node; severity total/CONCENTRATED), each face side whose
-// layer the grid doesn't resolve ('grid.debye': face, side, edgeCell, debye, resolution = severity),
+// { name: c } at that node; severity total/CONCENTRATED), each layer of charge the grid doesn't resolve,
+// at a contact's plate, a face, a junction, a depletion edge or a gate's end ('grid.debye': kind, node, x, cell, debye, error, span;
+// severity the resolution, cell/debye),
 // each analytic layer's plane past the same ceiling (the same code, record its layer's), each strictly neutral region
 // whose ions run out inside a cell ('grid.depleted'; depleted, below), a sealed salt's end under current
 // ('grid.salt-end': voltageError in V where sized, severity the scale relative to the voltage; saltVoltage),

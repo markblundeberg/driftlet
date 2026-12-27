@@ -5,11 +5,11 @@
 // Every function here returns plain data (JSON-able: no functions, no classes), for a definition or
 // for a call's controls, or a number or array read from data or a result, and refuses a bad
 // argument by throwing a KitError naming the fix. Nothing here solves or compiles, but check(r),
-// which solves the result's device again, and describe(def), which compiles def. particles(r)
+// which solves the result's device again, describe(def), which compiles def, and live(def), a device of its own. particles(r)
 // and live(def) return objects with methods, the exceptions to plain data.
 // What each function takes and returns is said on it, below, and to users in docs/kit.md. What is
 // exported here from a module of its own has its contract there (check.js, describe.js, traces.js, polarization.js, dissipation.js,
-// particles.js, live.js, status-line.js, junction.js, perovskite.js, unit-warnings.js, data.js).
+// particles.js, live.js, status-line.js, junction.js, perovskite.js, unit-warnings.js, data.js, sunlight.js).
 // 1.x's call forms (ohmic(V, species), bath(c, reference, drive)) are refused, naming the options object, and
 // build, layer, combine, alloy, recorder, injector, photogeneration and recombination are 1.x's, retired:
 // each throws its 2.0 form.

@@ -1,7 +1,7 @@
 // The kit's half-reaction levels (1.x's src/equation.js level(), taking a result), shared by the kit's
 // level() and traces(): levelOf(r, half | electrode, standard, zOf, T) → per node of r, the electron
-// voltage −μ̄_e/F at which the couple is in equilibrium with the local composition (kit.js's contract
-// says the rest). zOf(name) gives a participant's charge from the device (the result's, or a
+// voltage −μ̄_e/F at which the couple is in equilibrium with the local composition (level() in kit.js,
+// and docs/kit.md, say the rest). zOf(name) gives a participant's charge from the device (the result's, or a
 // definition's); without it, or for a name it doesn't know, the charge is read from the result.
 import { FARADAY } from './constants.js';
 import { stoichiometry, electrodeDisagrees } from './definition.js';

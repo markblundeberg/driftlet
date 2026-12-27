@@ -27,7 +27,7 @@
 //   Σ_k W·τ_k·(x_k − x_k^A − σ·τ_k) + τ_p·(V̂ − V̂^A − σ·τ_p) = 0,
 // A the last point, (τ, τ_p) its unit tangent, σ the step. The metric is the RMS over the
 // potentials (every φ̂ and level, thermal units; W = 1 over their count) plus the drive in thermal
-// units: a voltage's own scale, never an absolute in the drive's units. A fold is where the tangent's v_p
+// units: a voltage's own scale, never an absolute in the drive's units. A fold is where τ_p
 // changes sign: J on the manifold is singular there and the bordered system is not.
 //
 // Each point is certified, and says how (certified): 'fixed drive', by steady.js's newton from
@@ -50,7 +50,8 @@
 // loop pass (step's ceiling, and signs that the corrector reached another leg or that the step hid a turn
 // or a crossing). Otherwise
 // the step halves; below minStep (relative to the span) the trace ends with the last reason. With marks, two
-// controllers cap the next step, so that a fold or a Hopf point is approached and crossed, not stepped over.
+// controllers cap the next step, so that a fold or a Hopf point the marks show coming is
+// crossed, not stepped over.
 //
 // Marks (stability: true, or stability()'s options; false for none). Each point's mark is
 // stability()'s result at its state, summarised: real and pairs, the counts of real modes and of
@@ -71,7 +72,7 @@
 //     up to maxRefine times. A mismatch makes ok false, with it as the reason;
 //   - end: why the trace stopped.
 // The result says what an ok trace covered and how its points were certified: coverage { step
-// (V), marks, note } and certified { fixedDrive, arclength, inconclusive } (counts of points).
+// (in the drive's units), marks, note } and certified { fixedDrive, arclength, inconclusive } (counts of points).
 //
 // The trace stays in the span between the start's drive and `to`: it lands on `to` (a fold past
 // `to` is no event, the landing is on the leg before it), or, where a returning leg crosses the
@@ -123,9 +124,9 @@ import { powi } from './pow.js';
 import { fig } from './plain-words.js';
 
 const EPS = Number.EPSILON;
-// (step in V, null a twentieth of |to − V_start|; maxSteps null max(400, 3·span/step), so a finer step can
-// finish; maxDelta and maxCorrection in thermal units; initialStep in the metric's, null min(span/16, 1)/8;
-// minStep of max(1, span))
+// (step in the drive's units, V or A/m², null a twentieth of the span; maxSteps null max(400, 3·span/step), so a finer step
+// can finish; maxDelta and maxCorrection in thermal units; initialStep in the metric's, null min(s/16, 1)/8, and minStep of
+// max(1, s), s the span in the metric's units: V/V_T, or ten for a current)
 const OPTIONS = {
   terminal: 'right', maxSteps: null, step: null, maxDelta: 8, maxCorrection: 0.5, maxMiss: 2, foldTau: 0.1, initialStep: null, minStep: 1e-9,
   cosTurn: 0.9, cosChord: 0.85, maxCorrector: 12, maxRefine: 6, kBar: 10,
@@ -253,9 +254,8 @@ function branchRun(model, state, options = {}) {
   const coefJ = new Float64Array(S.J.length + S.JV.length);
   const lawCoefs = new Float64Array(laws.reduce((s, law) => s + law.terms.reduce((q, { store }) => q + store.inputs.length, 0), 0));
   const plans = new Map();
-  // (a current- or resistance-driven terminal's row read at a cut, as steady's: terminal-cuts.js;
-  // its cut chosen at the first plan, from the start's state: from its contact box a reverse diode's
-  // tangent didn't solve)
+  // (a current- or resistance-driven terminal's row read at a cut, as steady's: terminal-cuts.js. Read at its contact box,
+  // a reverse diode's tangent didn't solve. Chosen for each pattern of islands, from the state that first shows it)
   const cutTerminals = terminalCuts(model, replaced), readCut = cutReader(model);
   let cutAt = null;
   function planFor(islands) {
@@ -495,7 +495,7 @@ function branchRun(model, state, options = {}) {
   const controlsAt = (p) => model.controlsOf(Float64Array.from(state.driveSample, (v, j) => (j === t ? p : v)));
   // (bound: the errorBound the point carries where newton's own finish doesn't bound it, as at a
   // corrected point on an island device, whose newton is one correction on plain rows: the
-  // corrector's, or the start's own. A landing, newton from an interpolated guess, has none, and
+  // corrector's (to first order: its contraction isn't judged, as solve's is), or the start's own. A landing, newton from an interpolated guess, has none, and
   // takes solve's refinement instead: steady.js's bounded)
   function certify(u, uLo, p, bound) {
     diagnostics.certifications++;
