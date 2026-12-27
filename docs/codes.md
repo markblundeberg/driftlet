@@ -16,7 +16,7 @@ page's author for. The exact numbers are in the same warning's `fix` (a refusal'
 | `statistics.debye-huckel`, `statistics.fold` | less salt, or a narrower voltage range |
 | `mixture.compression`, `stability.compression` | a contact holding every species, where the gas or liquid is closed in |
 | `definition.barrier` | a pinned contact's `zeroCharge`: the barrier for electrons, or the gap less the barrier for holes |
-| `definition.trace` | the trace you mean, where a voltage depends on it; a bath or `c0` given 0 takes a millionth of the most of it in the device |
+| `definition.trace` | the trace you mean, where a voltage or a rate depends on it; a bath or `c0` given 0 takes a millionth of the most of it in the device, or of the salt where there is none: beside 100 mM, more than a nanomolar enzyme |
 | `definition.profile` | a table's `x` is the device's, not its region's |
 | `definition.left-behind` | the place it names (a port's `window`, a table), in the same `dev.edit` as the length; its old numbers, where it is right as it stands |
 | `definition.mu0T` | `mu0` at the device's `T`, with `mu0T` beside it |

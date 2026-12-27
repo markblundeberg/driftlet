@@ -164,3 +164,97 @@ test('0 of one side of an electrode\'s couple is said aloud: the rest voltage is
   assert.ok(none.warnings.some((w) => w.code === 'definition.trace' && !w.note && w.species.includes('Fe3+')), 'said aloud');
   assert.match(statusLine(none), /Fe3\+/);
 });
+
+test('a trace is said aloud by the result that reads it: a half with no charge at rest, a trace a reaction eats; not at a V that\'s given, nor beside nothing to react with', async () => {
+  const { live, metal, statusLine, waterMu0 } = await import('../src/kit.js'), E0 = 0.43, D = 7e-10;
+  const wire = (ox, red, more = {}) => { // (ferrocenemethanol, FcMeOH, and its cation in 0.1 M KCl)
+    const lib = aqueous(['K+', 'Cl-'], { epsr: 0 }), c = { 'K+': 100, 'Cl-': 100 + ox, 'Fc+': ox, Fc: red };
+    lib.species.push({ name: 'Fc+', z: 1, cRef: 1000 }, { name: 'Fc', z: 0, cRef: 1000 }); Object.assign(lib.materials.water.species, { 'Fc+': { D, mu0: E0 * FARADAY }, Fc: { D, mu0: 0 } });
+    return { T, library: [lib, metal('Pt')], regions: [{ name: 'Pt', material: 'Pt', length: 1e-6 }, { name: 'w', material: 'water', length: 1e-4, c0: c }], interfaces: { 'Pt|w': { phi: 'uncharged', reactions: [{ equation: 'Fc+ + e- = Fc', k0: 0.1 }] } },
+      contacts: { left: ohmic({ carriers: ['e-'], I: 0 }), right: bath(c, { reference: 'phi', V: 0 }) }, ...more };
+  };
+  for (const [ox, red, name] of [[1, 0, 'Fc'], [0, 1, 'Fc+']]) {
+    const dev = compile(wire(ox, red)), r = ok(dev.solve()), sign = ox ? 1 : -1;
+    // Nernst: 59 mV for each tenfold less of the half there's none of, without end. The trace is a millionth of the salt's 100 or 101 mol/m³
+    assert.ok(Math.abs(r.terminals.left.V - (E0 + sign * VT * Math.log(1 / 1e-4))) < 1e-3, `${name}: ${r.terminals.left.V}`);
+    assert.ok(statusLine(r).startsWith(`A trace of ${name}, `), `${name} at rest: "${statusLine(r)}"`);
+    if (!ox) continue;
+    assert.match(statusLine(dev.impedance({ from: r, terminal: 'left', f: [1] })), /A trace of/);
+    // (a sweep past E0, from where nothing flows: the electrode makes what's missing)
+    const [a, b] = [0.75, 0.1], from = ok(dev.solve({ V: { left: a } })), cv = ok(dev.advance({ from, to: 0.5, V: { left: { t: [0, 0.5], values: [a, b] } }, promise: false }));
+    assert.deepEqual([statusLine(from), cv.warnings.some((w) => w.code === 'definition.trace' && !w.note)], ['', false], name);
+    // (nor on the way there behind a wire's own resistance, at the very V the trace would set: V is the source's; a voltmeter's, 1 MΩ·m², reads the trace's)
+    const behind = (V, R) => statusLine(ok(dev.solve({ V: { left: V }, R: { left: R } })));
+    assert.equal(behind(0.66, 1e-3), ''); assert.match(behind(0, 1e6), /A trace of/);
+    // a current that has made some: Sand's 2I√(t/(πD))/F of it at the electrode
+    const t = 0.1, I = -0.2, later = ok(dev.advance({ from: r, I: { left: I }, by: t, promise: false })), made = (2 * 0.2 * Math.sqrt(t / (Math.PI * D))) / FARADAY;
+    assert.ok(Math.abs(later.c[name][dev.x.findIndex((x) => x > 1e-6) - 1] / made - 1) < 0.05 && !/A trace of/.test(statusLine(later)), `${name}: "${statusLine(later)}"`);
+  }
+  // a double layer on the grid, 1.2 V from its potential of zero charge: the electrode's own Fc⁺ is ten times the bath's, at the bath's level, and the voltage is the trace's all the same
+  const layered = wire(0, 1, { interfaces: { 'Pt|w': { capacitance: { C: 5, zeroCharge: 1.2 }, reactions: [{ equation: 'Fc+ + e- = Fc', k0: 0.1 }] } }, grid: { hmin: 5e-10 } }); layered.library[0].materials.water.epsr = 78;
+  const beside = ok(compile(layered).solve()), at = beside.c['Fc+'].findIndex((v) => v > 0);
+  assert.ok(Math.abs(beside.terminals.left.V - (E0 - VT * Math.log(1 / 1e-4))) < 1e-3 && beside.c['Fc+'][at] > 5e-4, `${beside.terminals.left.V}, ${beside.c['Fc+'][at]}`);
+  assert.ok(beside.warnings.some((w) => w.code === 'definition.trace' && !w.note), 'beside a double layer');
+  let line = null; const page = live(wire(1, 1), { onresult: (r, info) => { line = statusLine(info); } });
+  await page.ready; assert.equal(line, '');
+  await page.edit({ 'contacts/right/bath/c': { 'K+': 100, 'Cl-': 101, 'Fc+': 1, Fc: 0 } });
+  assert.match(line, /A trace of Fc,/, 'on a live page');
+
+  // pH 3 beside pH 5 with water's own reaction, 10 µm: H⁺ less OH⁻ passes as Fick's law has it, and with OH⁻ as water leaves it so does H⁺; given none, its trace is ten thousand times that, and is eaten: √(D·k·c) of it
+  const Kw = 1.008e-8, pH = (h, oh) => ({ 'K+': 100, 'H+': h, 'OH-': oh, 'Cl-': 100 + h - oh });
+  const acid = (l, r) => ok(compile({ T, library: [aqueous(['K+', 'Cl-', 'H+', 'OH-'], { epsr: 0 })], regions: [{ name: 'w', material: 'water', length: 1e-5, c0: l }], contacts: { left: bath(l, phi), right: bath(r, phi) },
+    bulkReactions: [{ equation: 'H+ + OH- = H2O', fixed: { H2O: waterMu0(T) }, kf: { water: 1.4e8 } }], grid: { hmin: 2e-9, hmax: 2e-7 } }).solve());
+  const none = acid(pH(1, 0), pH(0.01, 0)), kw = acid(pH(1, Kw), pH(0.01, Kw / 0.01)), aloud = (r) => traces({ solve: () => r }).filter((w) => !w.note);
+  const DH = 9.311e-9, fick = (DH * 0.99) / 1e-5, off = (r) => Math.abs(r.flux['H+'][0] / fick - 1);
+  assert.ok(off(kw) < 0.01 && off(none) > 0.05, `${kw.flux['H+'][0]}, ${none.flux['H+'][0]} against ${fick}`);
+  assert.deepEqual([aloud(kw), aloud(none).map((w) => w.where)], [[], ['contacts.left.bath.c', 'contacts.right.bath.c']]);
+  assert.match(aloud(none)[0].message, /or a rate/);
+  // A + B → P where B, a slider, is at 0
+  const abc = (A, kf) => { const end = () => bath({ 'K+': 100, 'Cl-': 100, A, B: 0, P: 0 }, phi), sp = [['K+', 1], ['Cl-', -1], ['A', 0], ['B', 0], ['P', 0]].map(([name, z]) => ({ name, z, cRef: 1 }));
+    return ok(compile({ T, species: sp, materials: { w: { epsr: 0, species: Object.fromEntries(sp.map(({ name }) => [name, { D: 1e-9, mu0: name === 'P' ? -6e4 : 0 }])) } }, regions: [{ name: 'd', material: 'w', length: 1e-4 }], contacts: { left: end(), right: end() }, bulkReactions: [{ equation: 'A + B = P', kf: { w: kf } }] }).solve()); };
+  // (A at 0 too, however fast: a trace eating a trace)
+  assert.deepEqual([aloud(abc(1, 1)), aloud(abc(0, 1e3))], [[], []]);
+});
+
+test('a membrane on ions it passes by permeability: 0 of one of several is a note, the voltage Goldman\'s; 0 of the only one is the voltage, and said', () => {
+  const inside = { 'Na+': 50, 'K+': 400, 'Cl-': 450 }, P = { 'Na+': 1e-8, 'K+': 1e-8, 'Cl-': 5e-9 };
+  const cell = (out, passes, drive) => ok(compile({ T, library: [aqueous(Object.keys(inside), { epsr: 0 })], regions: ['out', 'in'].map((name) => ({ name, material: 'water', length: 1e-7 })), contacts: { left: bath(out, phi), right: bath(inside, { reference: 'phi', ...drive }) },
+    interfaces: { 'out|in': { phi: 'uncharged', species: Object.fromEntries(Object.keys(P).map((n) => [n, passes.includes(n) ? { type: 'permeability', P: P[n] } : 'blocked'])) } } }).solve());
+  const aloud = (r) => r.warnings.filter((w) => w.code === 'definition.trace' && !w.note).flatMap((w) => w.species), V = (r) => r.terminals.right.V - r.terminals.left.V;
+  const free = cell({ 'Na+': 0, 'K+': 20, 'Cl-': 20 }, Object.keys(P), { I: 0 }), goldman = VT * Math.log((20 + 0.5 * 450) / (400 + 50 + 0.5 * 20));
+  assert.ok(Math.abs(V(free) - goldman) < 1e-4, `${V(free)}, Goldman's ${goldman}`);
+  assert.deepEqual(aloud(free), []);
+  // (K⁺ alone: Nernst's voltage from the trace, 1e-6 of 400)
+  const none = { 'Na+': 20, 'K+': 0, 'Cl-': 20 }, only = cell(none, ['K+'], { I: 0 });
+  assert.ok(Math.abs(V(only) - VT * Math.log(1e-6)) < 1e-4, `${V(only)}`);
+  assert.deepEqual([aloud(only), aloud(cell(none, ['K+'], { V: -0.07 }))], [['K+'], []]);
+});
+
+test('an enzyme in salt water, its complex written 0: Michaelis and Menten\'s rate, or the trace is more enzyme and said', async () => {
+  const { waterMu0 } = await import('../src/kit.js'), RT = GAS_CONSTANT * T, on = 1e4, off = 100, cat = 100, Km = (off + cat) / on, line = (c0, sp, bulkReactions) => { // (in 100 mM KCl, read by its K⁺)
+    const lib = aqueous(['K+', 'Cl-', 'H+', 'OH-'], { epsr: 0 }); for (const [name, mu0] of Object.entries(sp)) { lib.species.push({ name, z: 0, cRef: 1 }); lib.materials.water.species[name] = { D: 1e-10, mu0 }; }
+    return compile({ T, library: [lib], regions: [{ name: 'w', material: 'water', length: 1e-5, c0 }], contacts: { left: ohmic({ carriers: ['K+'], V: 0 }) }, bulkReactions }); };
+  const aloud = (r) => r.warnings.filter((w) => w.code === 'definition.trace' && !w.note).length;
+  for (const [E, said] of [[0.1, 0], [1e-4, 1]]) {
+    const dev = line({ 'K+': 100, 'Cl-': 100, 'H+': 1e-4, 'OH-': 1.008e-4, E, S: 1, ES: 0, P: 0 }, { E: 0, S: 0, ES: -RT * Math.log(on / off), P: -4e4 }, [{ equation: 'E + S = ES', kf: { water: on } }, { equation: 'ES = E + P', kf: { water: cat } }]);
+    const t = 0.01 / (cat * E), r = ok(dev.advance({ by: t, promise: false })), from = r.c.P[2], S = r.c.S[2], v = (ok(dev.advance({ from: r, by: t, promise: false })).c.P[2] - from) / t / ((cat * E * S) / (S + Km));
+    assert.ok(said ? Math.abs(v - 2) < 0.02 : Math.abs(v - 1) < 0.02, `E ${E}: ${v} times the rate`); // (the trace, 1e-6 of 100: as much again as the enzyme)
+    assert.equal(aloud(r), said, `E ${E}`);
+  }
+  // pH 6 in a beaker of 1 M KCl with OH⁻ written 0: the trace takes all the acid
+  const beaker = (OH) => ok(line({ 'K+': 1000, 'Cl-': 1000 + 1e-3 - OH, 'H+': 1e-3, 'OH-': OH }, {}, [{ equation: 'H+ + OH- = H2O', fixed: { H2O: waterMu0(T) }, kf: { water: 1.4e8 } }]).solve()), pH = (r) => 3 - Math.log10(r.c['H+'][2]);
+  const [none, kw] = [beaker(0), beaker(1.008e-5)];
+  assert.ok(Math.abs(pH(kw) - 6) < 0.01 && pH(none) > 6.9, `pH ${pH(kw)}, ${pH(none)}`);
+  assert.deepEqual([aloud(kw), aloud(none)], [0, 1]);
+});
+
+test('a contact that holds an ion at equilibrium, let go in a solution written 0 of it: the voltage is the trace\'s, and said', () => {
+  const salt = { 'K+': 100, 'Cl-': 100 }, cell = (Ag) => compile({ T, library: [aqueous(['Ag+', 'K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-5 }], contacts: { left: { V: 0, terminal: 'Ag+', species: { 'Ag+': 'equilibrium', 'K+': 'blocked', 'Cl-': 'blocked' }, phi: 'uncharged' }, right: bath({ 'Ag+': Ag, ...salt, 'Cl-': 100 + Ag }, phi) } });
+  const aloud = (r) => r.warnings.filter((w) => w.code === 'definition.trace' && !w.note).length, open = { I: { left: 0 } }, [none, some] = [0, 1].map((Ag) => ok(cell(Ag).solve(open)));
+  assert.ok(Math.abs(some.terminals.left.V - none.terminals.left.V - VT * Math.log(1e4)) < 2e-4, `${some.terminals.left.V - none.terminals.left.V} V`); // (Nernst: the trace is 1e-6 of 100)
+  assert.deepEqual([aloud(none), aloud(some), aloud(ok(cell(0).solve()))], [1, 0, 0]); // (at a V that's given it's the current's to say)
+  // a bath passes them all: let go, a 0 of one moves its voltage by nothing
+  const film = (Na) => compile({ T, library: [aqueous(['Na+', 'K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 's', material: 'water', length: 1e-5 }], contacts: { left: bath({ 'Na+': Na, 'K+': 100, 'Cl-': 100 + Na }, { ...phi }), right: bath({ 'Na+': 100, 'K+': 0, 'Cl-': 100 }, phi) } }).solve(open);
+  const [z, tenth] = [0, 1e-5].map((Na) => ok(film(Na)));
+  assert.ok(Math.abs(z.terminals.left.V - tenth.terminals.left.V) < 1e-5 && aloud(z) === 0, `${z.terminals.left.V} V`);
+});

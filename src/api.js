@@ -140,7 +140,8 @@
 // SolverError, made or asked of an error (instanceof).
 import { compile as compile2 } from './compile.js';
 import { solve as solve2, newton as newton2, SOLVE_KEYS, ACCEPTED } from './steady.js';
-import { evaluateState, workspace } from './assemble.js';
+import { affine, evaluateState, workspace } from './assemble.js';
+import { levelAt } from './layout.js';
 import { gridError } from './grid-error.js';
 import { gridVerdict, FLOW_ERROR } from './grid-voice.js';
 import { aside, cautions, crowded, runFlat } from './conditions.js';
@@ -662,8 +663,42 @@ function because(kind, raw, meta, model) {
   observed({ kind: 'page', code, text: r.reason, fix: r.fix, detail: r.detail });
   return r;
 }
-function warningsOf(raw, meta) {
-  const warnings = [...(meta?.warnings ?? []), ...(raw.warnings ?? []).map((w) => respelled(w, meta))].map(shown);
+// A trace that stands for none (definition.trace, api-definition.js) is said aloud where a result reads it. By a voltage: where a terminal's V
+// isn't given and its electrode rests (|affinity| < 1) with a half of its couple still at the trace's level (beside a double layer or a film,
+// not its concentration), or on the one ion its contact passes, held at equilibrium, or a membrane on an ion it passes by permeability. At a V that's given, by a source behind an R that drops under
+// RT/F too, the electrode makes what's missing, a GHK flux from a trace is nothing, and so is the trace. By a rate: where a contact's bath
+// feeds it to a reaction in the solution, past a hundredth of what the reaction's others carry there, or could (OH⁻ written 0 beside acid is
+// far more than water's equilibrium leaves), unless they are all traces too; or where a c0 seals it in, and it's past a hundredth both of what
+// there is of it now and of another its reaction holds, now and at the start (an enzyme's complex, in salt, may be more than its enzyme).
+const TRACE_SHARE = 0.01;
+function readBy(model, state, traces) {
+  const own = stateModel(model, state) ?? model, { spec, layout: L } = own, { species, grid } = spec, { c, mu, terminals } = solutionParts2(own, state), acc = new Float64Array(2);
+  const at = Object.values(terminals), Vhat = state.driveSample ?? own.driveSample(state.controls ?? {}), fed = (name) => at.some((t) => name in t.supply), apart = at.some((t) => Math.abs(t.V - at[0].V) > 1e-6);
+  const free = (name) => { const k = own.terminals.findIndex((t) => t.name === name); return L.terminalSlot[k] >= 0 && !(own.terminals[k].drive === 'R' && Math.abs(terminals[name].V / own.VT - Vhat[k]) < 1); }, rests = (ch) => Math.abs(affine(ch.inputs[ch.affinity.input], state.u, state.uLo, Vhat, acc)) < 1;
+  const takes = (ch) => ch.ends.map((e) => levelAt(L, e.row)).filter((p) => p && p.species < species.length).map(({ node, species: i }) => ({ node, i, name: species[i].name }));
+  const reads = (ch) => { const m = ch.off ? null : /^(?:p?bv\d+@(?:\d+$|(.*):\d+$)|link@)/.exec(ch.id); return m && (m[1] !== undefined ? free(m[1]) : free('left') || free('right')); };
+  const held = (side) => { const only = species.map(({ z, name }, i) => ({ z, i, name, node: side === 'left' ? 0 : grid.nNodes - 1 })).filter(({ z, i }) => z && spec.contacts[side].links[i].type !== 'blocked'); return only.length === 1 && spec.contacts[side].links[only[0].i].type === 'equilibrium' && free(side) ? only : []; };
+  const halves = apart ? [...L.channels.filter((ch) => reads(ch) && rests(ch)).flatMap(takes), ...held('left'), ...held('right')] : [], within = L.channels.filter((ch) => !ch.off && /^rx\d+@/.test(ch.id)).map(takes);
+  return ({ where, species: names, concentration: t }) => {
+    const level = ({ node, name }) => c[name].some((v, g) => v > t / 2 && v < 2 * t && Math.abs(mu[name][g] - mu[name][node]) < 0.7 * own.RT);
+    if (halves.some((h) => names.includes(h.name) && (where.includes('.bath.') || !fed(h.name)) && level(h))) return true;
+    const sealed = spec.regions[/^regions\[(\d+)\]\.c0/.exec(where)?.[1]], little = ({ node, name }) => !fed(name) && c[name][node] < t / TRACE_SHARE;
+    if (sealed) return within.some((all) => all.some((a) => spec.regions[grid.nodeRegion[a.node]] === sealed && names.includes(a.name) && little(a) && all.some((o) => !traces(where).includes(o.name) && sealed.c0[o.i] < t / TRACE_SHARE && little(o))));
+    const side = /^contacts\.(left|right)\.bath/.exec(where)?.[1];
+    if (!side) return false;
+    const end = side === 'left' ? 0 : grid.nNodes - 1, region = spec.regions[grid.nodeRegion[end]], { D } = spec.materials[region.material];
+    const flow = (name) => (terminals[side].supply[name] ?? 0) / grid.area[end], most = (others) => others.reduce((m, { i, name }) => Math.max(m, Math.abs(flow(name)), (D[i] * c[name][end]) / region.length), 0);
+    return within.some((all) => all.some(({ node, name }) => node === end && names.includes(name) && all.some((o) => !traces(where).includes(o.name)) && flow(name) > TRACE_SHARE * most(all.filter((o) => o.name !== name))));
+  };
+}
+function heard(warnings, model, state) {
+  const quiet = (w) => w.code === 'definition.trace' && w.note;
+  if (!state || !warnings.some(quiet)) return warnings;
+  const read = readBy(model, state, (where) => warnings.filter((w) => w.code === 'definition.trace' && w.where === where).flatMap((w) => w.species));
+  return warnings.map((w) => { if (!quiet(w) || !read(w)) return w; const { note, ...aloud } = w; return aloud; });
+}
+function warningsOf(raw, meta, model) {
+  const warnings = [...heard(meta?.warnings ?? [], model, raw.state ?? raw.about), ...(raw.warnings ?? []).map((w) => respelled(w, meta))].map(shown);
   for (const { code, message, fix, note, detail } of warnings) observed({ kind: 'page', code, text: message, fix, note, detail });
   return warnings;
 }
@@ -676,7 +711,7 @@ function envelope(kind, raw, meta, model, extra = {}) {
   const r = { kind, ok: !!raw.ok };
   if (!raw.ok || raw.reason) Object.assign(r, because(kind, { ...raw, reason: raw.reason ?? `${kind}: refused` }, meta, model));
   // The definition's own cautions go on every result.
-  r.warnings = warningsOf(raw, meta);
+  r.warnings = warningsOf(raw, meta, model);
   r.diagnostics = raw.diagnostics ?? {};
   Object.assign(r, extra);
   if (!raw.ok) Object.defineProperty(r, 'state', { get() { return failedRead(r, 'state'); }, enumerable: false });
@@ -948,7 +983,7 @@ function withGridError(raw, accepted, def, cold) {
   return { ...raw, warnings: [...warnings, past ? aside(warning) : warning] };
 }
 // (a function of its own: a closure made in solve() would keep the result it started from, and that one the one before it)
-const warnedOfGrid = (r, raw, accepted, def, cold, meta) => warnedLater(r, () => warningsOf(withGridError(raw, accepted, def, cold), meta));
+const warnedOfGrid = (r, raw, accepted, def, cold, meta, model) => warnedLater(r, () => warningsOf(withGridError(raw, accepted, def, cold), meta, model));
 
 /**
  * A compiled device: immutable, holding no state. Writes of new fields explain where to keep it.
@@ -1059,7 +1094,7 @@ export class CompiledDevice {
     // (done: false where its budget was spent before it converged, which is no refusal: its reason says so)
     const spent = !raw.ok && !!raw.diagnostics?.budget?.spent;
     const r = this.#result('solve', raw, { ...(raw.ok && { state: raw.state }), start: from ? 'from' : 'cold', ...(raw.ok ? { done: true } : spent && { done: false }) }, { from, controls: ctl });
-    if (raw.ok && last) warnedOfGrid(r, raw, last, this.#def, !from, this.#meta);
+    if (raw.ok && last) warnedOfGrid(r, raw, last, this.#def, !from, this.#meta, this.#model);
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
 
@@ -1230,7 +1265,7 @@ export class CompiledDevice {
       const omegas = opts.f !== undefined ? list('f').map((f) => 2 * Math.PI * f) : list('omega');
       raw = calling('impedance', this.#meta, () => impedance2(this.#model, from, { ...numerics, terminals: [terminal], omegas }));
     }
-    const r = this.#result('impedance', raw, { terminal });
+    const r = this.#result('impedance', { ...raw, about: from }, { terminal });
     // (f as given: 2πf/2π is not f to the last bit)
     if (raw.ok) Object.assign(r, { ...(raw.omega && { f: opts.f !== undefined ? list('f') : Array.from(raw.omega, (w) => w / (2 * Math.PI)), omega: raw.omega }), ...(raw.s && { rates: raw.s }), Z: raw.Z, Y: raw.Y, currents: currentsOf(raw, this.#model), points: raw.points });
     else for (const k of ['f', 'omega', 'Z', 'Y', 'currents', 'points']) Object.defineProperty(r, k, { get() { return failedRead(r, k); }, enumerable: false });
@@ -1265,7 +1300,7 @@ export class CompiledDevice {
       Object.defineProperty(mode, 'profiles', { get() { throw new ResultError('r.modes[k].profiles became r.modes[k].profile in 2.0 (phi, mu, c; termV is profile.terminals[name].V), with left, its dual'); }, enumerable: false });
       return mode;
     });
-    const out = { ...raw, warnings: [...(raw.warnings ?? [])] }, nulls = (raw.modes ?? []).filter((m) => !m.left).length;
+    const out = { ...raw, about: from, warnings: [...(raw.warnings ?? [])] }, nulls = (raw.modes ?? []).filter((m) => !m.left).length;
     const missing = leftMissing([...unmapped], nulls);
     if (missing) out.warnings.push(missing);
     const r = this.#result('stability', out, { verdict: raw.verdict ?? 'undecided', modes, window: raw.window ?? null });
@@ -1299,7 +1334,7 @@ export class CompiledDevice {
     // starts where the branch ended)
     const points = raw.points ?? [], last = points.at(-1)?.state;
     // (done: false where its budget stopped it short of to: its points so far, warning branch.budget)
-    return this.#result('branch', raw, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }), ...(raw.ok && { done: !raw.diagnostics?.budget?.stopped }) });
+    return this.#result('branch', { ...raw, about: last }, { terminal, points, events: raw.events ?? [], end: raw.end ?? null, ...(raw.ok && last && { state: last }), ...(raw.ok && { done: !raw.diagnostics?.budget?.stopped }) });
   }
 
   /**
