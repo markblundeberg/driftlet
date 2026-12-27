@@ -31,7 +31,9 @@ on a page that already runs.
   at 310 K, or salt water beside silicon at 300 K, was refused until each piece was given it too. A silicon cell whose `T` was set on the device alone has its gap, mobility and nᵢ at that temperature: at 360 K one page's open-circuit voltage goes from 0.62 to 0.48 V.
   A temperature slider is `dev.edit({ T })`, however the piece was made. A number you gave or changed stays yours, whatever it equals, and a
   piece given a `T` is still refused at another. H⁺ and OH⁻ have their own temperature slopes, so water holding them no longer asks for their D away from 25 °C.
-  Liquid water's `fixed: { H2O }` goes with them, where it's the 25 °C value to within 100 J/mol: taken as written until now, beside ions at 310 K, it made neutral water's H⁺ 31% low.
+  Liquid water's and silver chloride's `fixed` μ° go with them, however the phase is written (`H2O(l)`, `AgCl(s)`), where it's the 25 °C value to within 100 J/mol: taken as written until now, beside ions at 310 K, water's made neutral water's H⁺ 31% low.
+  What you typed stays: a gas's or a trap's own μ° is refused more than 2 K from its temperature, as before, now by name and with the edit to make; ions copied by hand from the 25 °C table are said to be 25 °C's (`definition.mu0T`);
+  and a nerve whose `T` moves without its gates says so on every result (`units.gates`): warmed from 6 to 20 °C, its spike lasts 1.44 ms where 0.36 is right.
 - **`particles` keeps up with a transient.** Where a frame was long beside what it showed, the dots fell behind: after one lifetime of a decay in a single frame 94 were left for 187, and in ten frames still 5% too few. They now stand for each result they are
   stepped to, however long the frame, and a restart to an earlier time draws them afresh. (So a seeded `random` gives other dots than it did.)
 - **A probe at a face reads the side it says.** One written as `5e-6`, where the lengths before it sum to 4.9999999999999996e-6, read the far side of the boundary and said nothing. It's the near side, as documented, and `record.face` says so.
@@ -56,7 +58,8 @@ on a page that already runs.
   `I: 0`), was often refused at its first step. Its voltage now drifts to its couple's as the double layer charges. Where such a run did start, its first point read the couple's voltage
   (a spike on the plot, and an `until` met before anything had moved): it's the uncharged plate's now.
 - **0 of an ion or a molecule is a trace of it.** "Pure water: 0 salt" or "clean dialysate: 0 urea", in a bath or a `c0`, was refused. It's now a millionth of the most of that one anywhere in the device (a `c0`'s, of the most in any `c0`). Of one there is none
-  of, it's the same trace everywhere, so none diffuses. A note (`definition.trace`) says so, and says it aloud where a voltage is read by it: a bath's reference, a bath of nothing, an ion a membrane's or a port's link passes. (Baths that all hold 0 of everything are refused still.)
+  of, it's the same trace everywhere, so none diffuses. A note (`definition.trace`) says so, and it's a warning where the answer rests on the trace: a bath's reference, a bath of nothing, an electrode at rest on half its couple, a membrane on the one ion it passes, a reaction in the solution. (Baths that all hold 0 of everything are refused still.)
+  An answer under that warning isn't settled: a later 2.x may give another number there, or refuse. An ordinary voltammogram doesn't depend on the trace, and stays.
 - **`aqueous` takes an ion of two or three charges written `SO4--`, `SO4-2`, `SO4^2-` or `SO₄²⁻` too,** where a page with any but the table's own spelling stopped. And a species added to a material but not to the
   species list (dissolved oxygen, say) is refused with the line that adds it.
 - **`dev.edit` takes a region's new `c0`** (`'regions/film/c0'`), where a slider of concentrations was refused. The edited device starts cold from it; a state carried there keeps the
@@ -84,20 +87,21 @@ on a page that already runs.
 **What was silent, or wrongly said, speaks up**
 
 - **A picture that isn't at its sliders says so.** In `live()`, a slider moved past what the device can do was refused, and then another slider's answer came back
-  at the first one's old value with nothing said. It says now what it leaves out (`live.left-out`), until that change is made again or its slider is put back with a `set()`. And with `worker: true`, calls made in one go
+  at the first one's old value with nothing said. It says now what it leaves out (`live.left-out`), an `edit()` or a `define()` refused outright too, until that change is made again or its slider is put back. And with `worker: true`, calls made in one go
   (a reset button's `set()` and `edit()`) are one step, as they are without a worker: the first could be refused for want of the second.
 - **`grid.error` doesn't fall silent as a slider goes on.** The voltage across a thin, dilute salt was said to be off at 430 A/m² (29 mV) and not from 450 to past 600 (72 mV):
   once the estimate was too large to give a number, only 5% was worth a word. It's 2.5% now.
 - **0 of one side of an electrode's couple says so aloud.** A platinum wire in Fe²⁺ alone rested at 0.277 V, set by the trace that stands for the missing Fe³⁺ (1e-10 mM
-  gives −0.121 V), with only a note: `definition.trace` is a warning now for an ion an electrode's reaction takes or makes.
+  gives −0.121 V), with only a note: `definition.trace` is a warning now where an electrode rests on such a trace. A voltammogram, where the electrode makes what's missing, stays quiet.
 - **A heat under `promise: false` isn't given an error bar it doesn't have.** There `stepError` keeps only the steps' books: a nerve's heat under a current ramp read 46% low beside
   a `stepError` a thousandth of that. [Checking](docs/checking.md) says so now, and to take a heat from a call with the promise (right to 0.1% there).
 - **A page that stops on a driftlet error says so.** An error nothing catches (a definition refused as the page loads) left a blank figure and a line in a console nobody opens: 8 of 122 test pages. It's now a bar along the window's
   foot, with the message to paste to whoever made the page, or to the AI that did. Catching the error, or `preventDefault()` on the window's `error` event, keeps it off.
-- **A cell solved for a steady state at a voltage says when that state is the cell run flat** (`steady.run-flat`): a zinc and a copper plate in juice, where a page drew a current of 0 at every voltage. To see it deliver, `advance` from rest.
+- **A cell solved for a steady state says when that state is the cell run flat** (`steady.run-flat`), and what is left in it: a zinc and a copper plate in juice, where a page drew a current of 0 at every voltage; a Daniell cell whose copper has plated on its zinc, at 0 V.
+  To see it deliver, `advance` with no `from`.
 - **A run that starts where everything has already settled says so** (`advance.settled`). A page of salt soaking into concrete took `dev.solve()` for its start, which is the end, and drew 100 days in which nothing moved: the
   salt right through on day one. It starts at the `c0` with no `from`: `dev.advance({ by })`.
-- **A channel too short for its voltage says so** (`transport.outrun`). Real electrons and holes stop speeding up at some 1e5 m/s, and driftlet's don't: 1 V on 100 nm of silicon reads a current some ten times too large. A reverse-biased junction's empty layer, where speed doesn't set the current, stays quiet.
+- **A channel too short for its voltage says so** (`transport.outrun`). Real electrons and holes stop speeding up at some 1e5 m/s, and driftlet's don't: 1 V on 100 nm of silicon reads a current some ten times too large. A reverse-biased junction or a photodiode, where speed doesn't set the current, stays quiet.
 - **A voltage past breakdown says so** (`transport.breakdown`): over 10 V across a field the gap wouldn't stand, by a rule of thumb. driftlet has no avalanche, so a diode held at −100 V or −10,000 V answers as if it
   would stand it.
 - **A solar cell asked for more than its photocurrent says so** (`limit.saturated`). It was answered by thousands of volts (the solar
@@ -114,11 +118,20 @@ on a page that already runs.
   And a small step is judged as a large one is: 1 mV on a silver electrode in 10 µM read 2.6 times too much charge in its first 10 µs, where only steps past a few mV were said.
 - **Two warnings no longer speak out of turn.** A battery started at rest isn't said to start uncharged (`cold.sealed`): its charge is what its electrodes hold, the `c0` it was given. And `grid.front` names the moment it judged, and no longer says which way a reading is off.
 
+- **A length edited alone says what it left behind** (`definition.left-behind`). A port's `window`, a light's `from` and `to`, a cross-section and a region's profile are written in the device's x, and an edit moves only what it names: a MOS capacitor made
+  2 µm long kept its channel at 1 µm. Every result says so, with the numbers to give, until an edit names the place. (2.8.0 refused some of these edits, and drew others unsaid.)
+- **A battery that loses its charge to an edit says so** (`live.afresh`). A particle charged to 60%, then given a reference electrode, was solved again from the 10% it was made with, unsaid: no state can be carried to a new port.
+- **An ion that a membrane's `species` doesn't name says that it crosses freely** (`definition.unnamed`), as at a junction, beside one the page did name. `describe()` lists what crosses a face.
+- **A wafer diode with no grid is told how far off its current is.** With its whole depletion layer inside one cell, a current 79 times too small was called right. And 'may be off by about 6%' no longer stands beside a current 3 to 40 times off: it's 'may be well off' where the grid can't be judged.
+- **`advance.behind` no longer blames the computer.** Just after a start or a jump a run is behind for a moment and catches up, and the fix says to let it go on: following the old one, a page could crawl for good.
+- **A misspelt species in a reaction, or a misspelt material, is refused with the names the device has.** The old advice, to give its μ under `fixed`, built another cell. And `describe()` no longer stops on a zero charge given against a reference electrode (`zeroCharge: { E, vs }`).
+
 **Faster, and shorter**
 
 - **A curve's points no longer wait for the grid to be judged.** It's done when `r.warnings` is first read, so a sweep read for its currents is 13 to 19% faster. One that reads the warnings at every point takes up to 30% longer than it did, since there's more to judge.
-- **llms.txt is shorter and shows a page's limits in its template:** a line under the figure says what's solved, assumed, by hand and left out. Its
-  pn junction, swept, is in docs/templates-semiconductors.md.
+- **llms.txt and the templates are rewritten around what pages got wrong.** 34 pages were written from the last draft alone, and 12 had a sentence, a label or a number added by hand that the page's own simulation contradicted.
+  The guide now has a section on teaching (ask before you tell, read every sentence off the result, try each control at both ends), a last template that asks and then plays, charts that fit a phone, a line under the figure for what's solved, assumed, by hand and left out,
+  and −n·F·E° for a couple of n electrons, where it said −F·E°. Its pn junction, swept, is in docs/templates-semiconductors.md.
 - **A template for a photodiode** (docs/templates-semiconductors.md), whose contacts take one carrier each. Two pages lit the pn template as it stood, with contacts that take both, and lost
   a third of their photocurrent there without a word.
 

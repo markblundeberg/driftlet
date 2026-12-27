@@ -8,8 +8,8 @@ A device is plain data, and `compile(def)` makes an immutable device from it, ho
 (`solve`, `advance`, `impedance`, `stability`, `branch`) takes one options object, starts from the state you
 pass as `from`, and returns one result, `{ ok, reason?, warnings, …readouts }`.
 
-Read this page whole, then the template nearest your device, then the reference page for your question. Every
-code block is run by the tests, and a number after `// =>` is what its line prints. Each page is at `https://cdn.jsdelivr.net/npm/driftlet@2.8.0/docs/<file>`.
+Read this page whole, then the template nearest your device, then the reference page for your question. A number
+after `// =>` is what its line prints. Each page is at `https://cdn.jsdelivr.net/npm/driftlet@2.8.0/docs/<file>`.
 
 | in docs/ | what's there |
 |---|---|
@@ -133,7 +133,7 @@ slider.addEventListener('input', () => dev.set({ V: { right: +slider.value } }))
   length leaves a `window`, a profile and a cross-section where they were: send those too):
 
 ```js nocheck
-const next = dev.edit({ 'regions/n/length': 2e-6, 'bulkReactions/0/srh/Si/tauN': 1e-6 }); // by name, or by place in a list
+const next = dev.edit({ 'regions/n/length': 2e-6, 'bulkReactions/0/srh/Si/tauN': 1e-6 }); // by name, a reaction by its place
 s = next.solve({ from: next.carry(s) }); // (live()'s edit does all this)
 dev = next;
 ```
@@ -179,7 +179,7 @@ dev = next;
 
 ## What it won't do
 
-Say so to the person before building.
+Say so before building.
 
 - **1D only**: planar, or a cross-section varying along x. Pick the slice that tells the true story: a MOSFET as
   its gate stack or its channel, never both (pinch-off is 2D); a BJT along its emitter–base–collector axis; one
@@ -202,7 +202,7 @@ Say so to the person before building.
 
 A definition is one plain object, JSON-able: `T` (K); `library`, data pieces from the kit, merged by name; `species` and `materials`,
 your own beside them; `regions`, left to right; `interfaces`, the faces between them, keyed `'A|B'` by their names, only where a default
-doesn't apply; `contacts: { left, right }` (one left out is sealed); `ports`, terminals inside a region, by name; `bulkReactions`; `light`;
+doesn't apply; `contacts: { left, right }` (one left out is sealed; a closed box of ions holds one, `ohmic({ carriers: ['Na+'], V: 0 })`); `ports`, terminals inside a region, by name; `bulkReactions`; `light`;
 `grid`, the default spacing; `geometry`, the cross-section.
 
 - **The library.** `semiconductor(name)` (Si, Ge, GaAs), `aqueous(names, { epsr })` (H⁺ Li⁺ Na⁺ K⁺ Ag⁺
@@ -332,7 +332,7 @@ doesn't apply; `contacts: { left, right }` (one left out is sealed); `ports`, te
 For electrons and holes, `bandDiagram(r, { energy: true })` draws the familiar picture: E_c, E_v, E_Fn, E_Fp in
 eV. Where ions share it, `bandDiagram(r)` draws each species' voltage V_i = μ̄_i/(z_iF): the level a voltmeter reads for e⁻, what a
 reversible electrode reads for an ion. Each current runs down the slope of its own V_i (cations and holes downhill, electrons and anions
-uphill); flat is equilibrium. It's new to most readers, so say what it is. `particles(r)` (kit) draws a result as dots
+uphill); flat is equilibrium. Say what it is: it's new to most. `particles(r)` (kit) draws a result as dots
 (docs/pages.md): say that they sample the solution.
 
 ## Template: a solar cell, swept in a Worker
