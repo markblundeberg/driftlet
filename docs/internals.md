@@ -1814,7 +1814,8 @@ scheme's shift of a swept profile, is under 1% of its region: a line's width. El
 own range, a plate's charge, a layer that fills the plot, a transient; and a layer where a bulk reaction passes over 1% of a
 species' ledger, whose peak on few cells the estimate could miss (a depletion layer's recombination, read at its nodes: a current 3 to 7% off, called right; it is
 now read through the cells, but for a trap's states).
-rules-overruled.test.js holds all this on random
+Where the estimate refuses a size, `grid.debye` gives none either, and says "may be well off": its percent is a law of the cell's length, and on
+silicon diodes on the default grid it was 1 to 9% beside currents 3 to 40 times off. rules-overruled.test.js holds all this on random
 devices against finer grids.
 
 Tests: warnings.test.js, warning-words.test.js, rules-overruled.test.js, status-line.test.js, definition-cautions.test.js, left-behind.test.js.

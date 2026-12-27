@@ -976,9 +976,12 @@ function withGridError(raw, accepted, def, cold) {
   // (a reading's error, sized, beside the layers that make it: a page needs one of the two, and the next solve judges the new grid)
   const sized = (w) => warning && (w.code === 'grid.debye' || w.code === 'grid.depleted') && !w.note && warning.trust !== 'none' && warning.regrid.regions[regions[at(w)].name];
   const beside = (w) => (sized(w) || (overruled(w) && warning) ? { ...w, note: true } : overruled(w) ? { ...w, note: true,
-    message: `${w.code === 'grid.drift' ? `About ${fig(100 * w.error)}% of the ${w.species} in ${w.where} is drawn in the wrong place, by less than a line's width` : `The grid this was calculated on is coarse for ${spots(w.where)}, which is drawn thinner than a line`}. No current, voltage or reaction here is off by over ${100 * FLOW_ERROR}% for it${w.kind === 'plate' ? ', nor any charge' : ''}.`,
-    detail: `${w.detail}. The grid's own estimate (check(r)'s gridErrors) puts every reading within ${100 * FLOW_ERROR}% all the same` } : w);
-  const warnings = told.map(beside);
+    message: `${w.code === 'grid.drift' ? `About ${fig(100 * w.error)}% of the ${w.species} in ${w.where} is drawn in the wrong place, by less than a line's width` : `The grid this was calculated on is coarse for ${spots(w.where)}, which is drawn thinner than a line`}. No current, voltage or reaction here is off by over ${100 * FLOW_ERROR}% for it${w.kind === 'plate' ? ", nor any terminal's charge" : ''}.`,
+    detail: `${w.detail}. The grid's own estimate (check(r)'s gridErrors) puts every current, voltage and reaction${w.kind === 'plate' ? ", and every terminal's charge," : ''} within ${100 * FLOW_ERROR}% all the same. What a region or a metal's face stores, and the potential inside the layer, can be further off` } : w);
+  // (and where the estimate refuses a size, the thickness rule's isn't given for one)
+  const refused = verdict.warning?.trust === 'none' && !warning, words = (w) => (refused && w.code === 'grid.debye' && !w.note ? { ...w,
+    message: w.message.replace(/may be off by about [\d.]+%/, 'may be well off'), detail: `${w.detail}. The grid's own estimate can't size it on these cells, and this law, of a cell's length alone, is no guide to it` } : w);
+  const warnings = told.map(beside).map(words);
   if (!warning) return { ...raw, warnings };
   const packed = crowded(told), past = warning.node >= 0 ? packed.has(wording(spec).region(at(warning))) : packed.size > 0;
   return { ...raw, warnings: [...warnings, past ? aside(warning) : warning] };

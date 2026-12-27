@@ -86,6 +86,19 @@ test('diodes that recombine inside their depletion layer: no warning is made qui
   assert.ok(seen.solved > 280 && seen.quiet >= 5 && seen.kept > 80, JSON.stringify(seen));
 });
 
+// The rule's percent is a law of the cell's length alone. On cells a depletion layer is lost in, the estimate gives no size, and neither may the rule.
+// (right: the SRH rate integrated through the layer, each carrier's level flat and the field Poisson's first integral, and Shockley's two diffusion currents)
+test('a current many times off, which the estimate can\'t size, isn\'t said to be 2% off by the rule', () => {
+  for (const [Nd, Na, Ln, Lp, tau, V, right] of [[1e18, 1e16, 1e-6, 100e-6, 1e-5, 0.1, 1.969e-5], [1e18, 1e17, 1e-6, 50e-6, 1e-6, 0.05, 1.244e-5], [1e19, 3e17, 2e-6, 500e-6, 1e-6, 0.2, 2.064e-4]]) {
+    const dev = compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: Ln, donors: units.perCm3(Nd) }, { name: 'p', material: 'Si', length: Lp, acceptors: units.perCm3(Na) }],
+      contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }] });
+    const r = ok(dev.solve({ V: { right: V } })), times = r.terminals.right.current / right, line = statusLine(r);
+    assert.ok(times > 2.5 || times < 0.1, `${times} of the current`);
+    assert.match(line, /may be well off|times too (?:large|small)/, `${times}: ${line}`);
+    assert.doesNotMatch(line, /about [\d.]+%/);
+  }
+});
+
 // A Schottky contact on cells of its own Debye length: the current is right to half a percent and its charge, a capacitance's, isn't.
 test('a plate whose charge the grid misreads stays loud, though every current is right', () => {
   const { def, plan } = families.semi(rng(hash('semi') + 42)), dev = compile(def), at = plan.side ? { V: { [plan.side]: plan.V } } : {}, r = ok(dev.solve(at)), f = ok(compile(finer(dev.definition)).solve(at));
