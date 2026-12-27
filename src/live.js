@@ -11,7 +11,7 @@
 //   source, one number for every source; a source an edit takes away takes its own along). It
 //   is a warm solve from the last good state with no recompile; if that fails, a cold solve of the
 //   device at the whole drive; if that fails too, the last good result stays (info.failed, its reason).
-//   An answer after one refused so (a set() or an edit()), and not asked for again, says that it leaves it out: 'live.left-out'.
+//   An answer that leaves out a change refused so, or an edit or a define() refused, and not asked for again, says it does: 'live.left-out'.
 // - edit(patch): a hardware change, as dev.edit(patch) ('/'-paths by name): the edited device, the last
 //   good state carried to it and solved at the drive; failing that, a cold solve of the edited device;
 //   failing that, the device as it was and its last good result. Where the last good result is a
@@ -101,11 +101,11 @@ function leftOut(wanted, refusedEdits, drive, def, r) {
   }
   // (an edit to what is there already is in the answer; the kit's note of who gave a number aside)
   const text = (d) => JSON.stringify(d, (k, v) => (k === 'own' ? undefined : v)), there = ([path, value]) => { try { return text(editDefinition(def, { [path]: value })) === text(def); } catch { return false; } };
-  for (const e of refusedEdits) if (!there(e)) out.push(`a new value of '${e[0]}'`);
+  for (const e of refusedEdits) if (!e[0]) out.push('a new definition'); else if (!there(e)) out.push(`a new value of '${e[0]}'`);
   if (!out.length) return null;
   return {
     code: 'live.left-out', message: `This doesn't show a change that was refused before: ${out[0]}${out.length > 1 ? `, and ${out.length - 1} more` : ''}.`,
-    fix: 'Make that change again (the same set() or edit()), or put its slider back to what is shown, with a set() or edit() too.', detail: `refused by a solve, and not in the answer: ${out.join('; ')}`,
+    fix: 'Make that change again (the same set(), edit() or define()), or put its slider back to what is shown, with a call too.', detail: `refused, and not in the answer: ${out.join('; ')}`,
   };
 }
 // a frame's controls as it leaves them: each wave at its value where the frame stopped
@@ -176,7 +176,7 @@ export function live(def, opts) {
   const undriven = () => ({ V: {}, I: {}, R: {}, light: {} });
   // (drive: the controls in force; asked: those set() named, so that one that changes them is solved for)
   let drive = undriven(), asked = undriven();
-  // (wanted: every control the page has asked for, a refused one too; refusedEdits: the edits refused, by path)
+  // (wanted: every control the page has asked for, a refused one too; refusedEdits: the edits refused, by path, a whole definition's '')
   let wanted = undriven(), refusedEdits = new Map();
   const complete = (r) => { const w = leftOut(wanted, refusedEdits, drive, device.definition, r); if (w) r.warnings.push(w); return r; };
   let queue = [], busy = false;
@@ -316,12 +316,13 @@ export function live(def, opts) {
       next = await make(d);
     } catch (error) {
       if (!device) compileError = error;
+      else refusedEdits = new Map([['', d]]);
       return { error: `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}` };
     }
     const r = await next.solve();
     if (!r.ok) {
       if (!device) { device = next; drive = undriven(); asked = undriven(); }
-      else if (!local) retire(next);
+      else { refusedEdits = new Map([['', d]]); if (!local) retire(next); }
       return refused(r);
     }
     if (device && device !== next && !local) retire(device);
@@ -360,14 +361,19 @@ export function live(def, opts) {
         }
       }
     }
-    if (errors.every(Boolean)) { drop(next); return { errors, error: errors[0] }; }
+    // (what the edits asked for, by path in the order they came: from now on refused(k), and so missing from the answers, or as asked)
+    const edits = batch.flatMap((j, k) => (j.kind === 'edit' && isObj(j.arg) ? Object.entries(j.arg).map(([path, value]) => /** @type {[string, any, number]} */ ([path, value, k])) : []));
+    const note = (refused) => { for (const [path, value, k] of edits) {
+      for (const p of refusedEdits.keys()) if (p === path || p.startsWith(`${path}/`)) refusedEdits.delete(p);
+      if (refused(k)) refusedEdits.set(path, value);
+    } };
+    if (errors.every(Boolean)) { drop(next); note(() => true); return { errors, error: errors[0] }; }
     if (edited && Object.keys(nextDrive.light).length) {
       const kept = new Set(Object.keys(next.definition.light ?? {})), light = Object.fromEntries(Object.entries(nextDrive.light).filter(([name]) => kept.has(name)));
       if (Object.keys(light).length < Object.keys(nextDrive.light).length) nextDrive = { ...nextDrive, light };
     }
-    const edits = batch.flatMap((j, k) => (j.kind === 'edit' && !errors[k] ? Object.entries(j.arg) : []));
     // (refused as a whole: what was asked for stays wanted, until it is asked for again or otherwise)
-    const no = (out) => { drop(next); for (const [path, value] of edits) refusedEdits.set(path, value); return { errors, ...out }; };
+    const no = (out) => { drop(next); note(() => true); return { errors, ...out }; };
     const ctl = callControls(nextDrive), good = last, said = (error) => `${error?.name ? `${error.name}: ` : ''}${error?.message ?? error}`;
     let r = null, start = 'cold';
     try {
@@ -428,15 +434,18 @@ export function live(def, opts) {
       }
     } catch (error) {
       // (a wrong drive: the solve's own refusal, a CallError naming the fix)
-      drop(next); wanted = before;
+      drop(next); wanted = before; note(() => true);
       return { errors, error: said(error) };
     }
     const was = device;
     device = next;
     if (!local && was !== next) was.release();
     drive = nextDrive; asked = nextAsked;
-    for (const p of refusedEdits.keys()) if (edits.some(([path]) => p === path || p.startsWith(`${path}/`))) refusedEdits.delete(p);
-    return { errors, result: complete(r), info: infoOf(r, start) };
+    // (an edit refused beside those solved is told by its own call, and from the next answer on)
+    note(() => false);
+    const result = complete(r);
+    note((k) => Boolean(errors[k]));
+    return { errors, result, info: infoOf(r, start) };
   }
 
   // one frame of a transient from the last result

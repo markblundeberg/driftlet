@@ -200,8 +200,10 @@ test('a change refused among others that are solved is told to onresult too, aft
       assert.match(told[1].info.error, /no terminal "top"/);
       assert.match(told[2].info.error, /length/);
       assert.ok(told.slice(1).every(({ info, line }) => info.reason === info.error && info.code === undefined && line.startsWith('A mistake in this page')), JSON.stringify(told));
-      // (and the next good answer clears it)
+      // (and the next good answer clears it, but for the edit, which that answer is still without: until the page edits there again)
       await within(dev.set({ V: { right: 0.2 } }));
+      assert.equal(seen.at(-1).line, "This doesn't show a change that was refused before: a new value of 'regions/n/length'. (live.left-out)");
+      await within(dev.edit({ 'regions/n/length': 1e-6 }));
       assert.equal(seen.at(-1).line, '');
     } finally { dev.close(); }
   }
@@ -240,6 +242,40 @@ test('an answer that leaves out a change refused before says so, until it is ask
       // and the two sliders set in one go, where either alone is refused
       const both = await within(Promise.all([dev.set({ I: { right: 2000 } }), dev.edit(salt(1e3))]));
       for (const q of both) { assert.ok(!q.info.failed, q.info.reason); assert.deepEqual(codes(q), []); assert.ok(Math.abs(q.result.terminals.right.current - 2000) < 1e-3); }
+    } finally { dev.close(); }
+  }
+});
+
+// (the definition's own refusals, which are told as the page's mistakes: a temperature its data don't reach, a length that leaves a port outside.
+// The call said so, and the next slider's answer, or the next frame, drew the old device with nothing said)
+test('an edit its definition refuses, or a whole definition refused, is missing from every answer after it, a frame too, and each says so until the page asks there again', async () => {
+  // a neutral film of electrons, 100 S/m (F²Dn/RT, its D kept at another T), between a pad 5 µm wide at each end: J = σV over the gap
+  const L = 20e-6, T = 300, pad = (window, V) => ({ region: 'film', window, V, terminal: 'e-', species: { 'e-': 'equilibrium' } }), D = (100 * GAS_CONSTANT * T) / FARADAY ** 2 / 100;
+  const film = { T, species: [{ name: 'e-', z: -1, cRef: 100 }], materials: { film: { epsr: 0, species: { 'e-': { D, mu0: 0 } } } }, regions: [{ name: 'film', material: 'film', length: L, fixedCharge: FARADAY * 100 }],
+    ports: { source: pad([0, 5e-6], 0), drain: pad([L - 5e-6, L], 0.01) }, grid: { hmin: 1e-7, hmax: 1e-6 } };
+  const length = 'regions/film/length', window = 'ports/drain/window', ohm = (V, gap, at = T) => (100 * T * V) / (at * gap), J = (q) => q.result.terminals.drain.current, line = (q) => statusLine(q.info);
+  const without = (path) => `This doesn't show a change that was refused before: a new value of '${path}'. (live.left-out)`;
+  for (const worker of [false, nodeWorker]) {
+    const dev = live(film, { worker });
+    try {
+      assert.equal(line(await within(dev.ready)), '');
+      const shorter = await within(dev.edit({ [length]: 12e-6 }));
+      assert.ok(shorter.info.failed && /window/.test(shorter.info.reason), JSON.stringify(shorter.info));
+      const moved = await within(dev.set({ V: { drain: 0.02 } }));
+      near(J(moved), ohm(0.02, L - 10e-6), 1e-6, "the old length's, by Ohm's law"); assert.equal(line(moved), without(length));
+      assert.equal(line(await within(dev.edit({ T: 301 }))), without(length), 'another edit');
+      assert.equal(line(await within(dev.advance({ by: 1e-9 }))), without(length), 'a frame');
+      // both in one go, and then each alone put back
+      const both = await within(Promise.all([dev.edit({ [length]: 12e-6 }), dev.edit({ [window]: [7e-6, 12e-6] })]));
+      for (const q of both) { assert.equal(line(q), ''); near(J(q), ohm(0.02, 2e-6, 301), 1e-6, 'the new length'); }
+      assert.ok((await within(dev.edit({ [window]: [8e-6, 13e-6] }))).info.failed);
+      assert.equal(line(await within(dev.set({ V: { drain: 0.01 } }))), without(window));
+      assert.equal(line(await within(dev.edit({ [window]: [7e-6, 12e-6] }))), '', 'put back');
+      // a whole definition refused is missing likewise, whatever was refused before it, and a good one clears both
+      assert.ok((await within(dev.edit({ [length]: -1 }))).info.failed);
+      assert.ok((await within(dev.define({ ...film, regions: [] }))).info.failed);
+      for (const next of [() => dev.set({ V: { drain: 0.02 } }), () => dev.edit({ T: 302 }), () => dev.advance({ by: 1e-9 })]) assert.equal(line(await within(next())), "This doesn't show a change that was refused before: a new definition. (live.left-out)");
+      assert.equal(line(await within(dev.define(film))), ''); assert.equal(line(await within(dev.set({ V: { drain: 0.02 } }))), '');
     } finally { dev.close(); }
   }
 });
