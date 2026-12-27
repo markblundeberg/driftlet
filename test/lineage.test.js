@@ -8,7 +8,8 @@
 // 2026), as did live's every slider tick, in a worker too. Each bound below is 16 MiB: ten times the
 // noise a settled heap shows here (under 1.6 MiB), and a ninth of what the old code held. A heap is read
 // after a macrotask and two full collections (a WeakRef this test holds keeps its target until the job
-// that made it ends), and counts typed arrays' storage, which heapUsed leaves out.
+// that made it ends), and counts typed arrays' storage, which heapUsed leaves out. Nor does a result hold
+// the one it was solved from: 1,500 moves of a slider would keep 1,500 of them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
@@ -127,6 +128,33 @@ test("a live device's slider of edits holds one device's model, on this thread a
     assert.ok(w1 - w0 < BOUND, `30 live edits retained ${mib(w1 - w0)} in the worker`);
   } finally {
     there.close();
+  }
+});
+
+test("a slider's solves, each from the last result, hold none before the last two, the warnings read or not: by hand, in live() and from its worker", { skip: !gc }, async () => {
+  // (two: the factor kept of the last solve, for the grid's estimate, holds that call's options, and so its from)
+  const V = (k) => ({ V: { right: 0.2 + 0.02 * (k % 7) } }), dev = compile(diode());
+  let r = dev.solve();
+  const refs = [new WeakRef(r)];
+  for (let k = 0; k < 12; k++) {
+    r = dev.solve({ from: r, ...V(k), ...(k % 3 === 0 && { newtonOnly: true }) });
+    assert.equal(r.ok, true, r.reason);
+    if (k % 2) assert.ok(Array.isArray(r.warnings));
+    refs.push(new WeakRef(r));
+  }
+  await settle();
+  const old = async (refs, first = 0) => (await living(refs, 2 + first)).filter((k) => k < refs.length - 2);
+  assert.deepEqual(await old(refs), [], 'older results still alive, by place in the chain');
+  for (const worker of [false, nodeWorker]) {
+    const lv = live(diode(0.2), { worker });
+    try {
+      await lv.ready;
+      const seen = [new WeakRef(lv.result)];
+      for (let k = 0; k < 8; k++) { assert.equal((await lv.set(V(k))).info.failed, false); seen.push(new WeakRef(lv.result)); }
+      await settle();
+      // (and the first, which ready's answer holds)
+      assert.deepEqual(await old(seen, 1), [0], `older results still alive, by tick${worker ? ', from a worker' : ''}`);
+    } finally { lv.close(); }
   }
 });
 

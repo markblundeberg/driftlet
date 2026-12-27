@@ -946,6 +946,8 @@ function withGridError(raw, accepted, def, cold) {
   const packed = crowded(told), past = warning.node >= 0 ? packed.has(wording(spec).region(at(warning))) : packed.size > 0;
   return { ...raw, warnings: [...warnings, past ? aside(warning) : warning] };
 }
+// (a function of its own: a closure made in solve() would keep the result it started from, and that one the one before it)
+const warnedOfGrid = (r, raw, accepted, def, cold, meta) => warnedLater(r, () => warningsOf(withGridError(raw, accepted, def, cold), meta));
 
 /**
  * A compiled device: immutable, holding no state. Writes of new fields explain where to keep it.
@@ -1054,7 +1056,7 @@ export class CompiledDevice {
     // (done: false where its budget was spent before it converged, which is no refusal: its reason says so)
     const spent = !raw.ok && !!raw.diagnostics?.budget?.spent;
     const r = this.#result('solve', raw, { ...(raw.ok && { state: raw.state }), start: from ? 'from' : 'cold', ...(raw.ok ? { done: true } : spent && { done: false }) }, { from, controls: ctl });
-    if (raw.ok && last) { const cold = !from; warnedLater(r, () => warningsOf(withGridError(raw, last, this.#def, cold), this.#meta)); }
+    if (raw.ok && last) warnedOfGrid(r, raw, last, this.#def, !from, this.#meta);
     return attachReadouts(r, this.#model, raw.ok ? raw.state : null);
   }
 
