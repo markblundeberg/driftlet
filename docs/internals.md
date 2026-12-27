@@ -1233,7 +1233,10 @@ value, and the rates its sites take part in go with it.
 recombination rate up and down again within a cell or two, so no parabola through the nodes has its integral. The rate is read along each
 cell instead, each carrier on the profile its own flux implies, bent by the cell's charge and by what is made there, and at
 the levels the estimate corrects to: a first solve for $`e`$, the rates at $`u + e`$, a second. On a silicon junction whose depletion layer is five cells wide
-the total is 13.36% low and said 13.35%; on two cells, 23.84% and 23.82%; with the parabola, 1.8% and 40% too high. **Rejected: reading at $`u`$:**
+the total is 13.36% low and said 13.35%; on two cells, 23.84% and 23.82%; with the parabola, 1.8% and 40% too high. In a cell longer than the
+layer it holds (one end neutral) $`\hat\varphi`$ bends over the layer's own width, from its drop and the charge that can't move, and is flat beyond. A wafer
+without a grid has its whole depletion layer there. Of 206 such silicon diodes' currents over 2% off, 201 are said to within a quarter, and one the wrong way
+(with a parabola over the whole cell 49, and 89 the wrong way). **Rejected: the width from the two nodes' mean charge:** about half the error. **Rejected: reading at $`u`$:**
 half an RT of $`\hat\varphi`$ moves the peak by a cell, and the sign came out wrong. **Rejected: the potential of the cell solved again** (`solveCell`)
 for the parabola under it: the same to three digits. A trap's states don't move, so their rates aren't read this way.
 A level held by a port has no unknown, but the carrier still moves. The reaction and the material give the order of the

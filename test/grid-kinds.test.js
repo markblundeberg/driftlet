@@ -180,6 +180,37 @@ test('a junction on a coarse grid: what recombines, or is generated, inside its 
   }
 });
 
+// The dark current of a long junction, with no grid: each carrier's level flat through the depletion layer (its own side's), so that Poisson's equation has a
+// first integral E(u) on each side, u the bending from its bulk; the SRH rate over dx = du·VT/E; and Shockley's two diffusion currents
+function junctionCurrent({ Nd, Na, Ln, Lp, tau }, V) {
+  const F = 96485.33212, R = 8.314462618, T = 300, VT = (R * T) / F, { epsr, species: { 'e-': e, 'h+': h } } = semiconductor('Si').materials.Si, eps = epsr * 8.8541878128e-12;
+  const ni2 = e.cRef * h.cRef * Math.exp(-(e.mu0 + h.mu0) / (R * T)), ni = Math.sqrt(ni2), np = ni2 * Math.exp(V / VT);
+  const most = (N) => N / 2 + Math.sqrt((N * N) / 4 + np), total = Math.log((most(Nd) * most(Na)) / np);
+  const field = (N, u) => Math.sqrt(((2 * F * VT) / eps) * (most(N) * (Math.expm1(-u) + u) + (np / most(N)) * (Math.expm1(u) - u))), rate = (c) => (np - ni2) / (tau * (c + np / c + 2 * ni));
+  let lo = 0, hi = total;
+  for (let k = 0; k < 100; k++) { const u = (lo + hi) / 2; if (field(Na, u) < field(Nd, total - u)) lo = u; else hi = u; }
+  const layer = (N, end, steps = 4000) => { let sum = 0; for (let k = 0; k < steps; k++) { const [a, b] = [k, k + 1].map((q) => end * 1e-7 ** (1 - q / steps)), u = Math.sqrt(a * b); sum += ((rate(most(N) * Math.exp(-u)) - rate(most(N))) * VT * (b - a)) / field(N, u); } return sum; };
+  const bulk = (D, N, L) => { const l = Math.sqrt(D * tau); return ((np / most(N) - ni2 / N) * D) / (l * Math.tanh(L / l)); };
+  const wide = (N, u) => Math.sqrt((2 * eps * VT * (u - 1)) / (F * N));
+  return F * (layer(Na, lo) + layer(Nd, total - lo) + bulk(e.D, Na, Lp - wide(Na, lo)) + bulk(h.D, Nd, Ln - wide(Nd, total - lo)));
+}
+test('a depletion layer inside one cell of a wafer: how far off its current is, from 79 times too small to 68 times too large', () => {
+  const per = units.perCm3, wafer = ({ Nd, Na, Ln, Lp, tau }) => compile({ T: 300, library: [semiconductor('Si')], regions: [{ name: 'n', material: 'Si', length: Ln, donors: Nd }, { name: 'p', material: 'Si', length: Lp, acceptors: Na }],
+    contacts: { left: ohmic({ V: 0 }), right: ohmic({ V: 0 }) }, bulkReactions: [{ equation: 'e- + h+ = 0', srh: { Si: { tauN: tau, tauP: tau } } }] });
+  for (const [Nd, Na, Ln, Lp, times] of [[1e19, 1e17, 10e-6, 300e-6, { 0.1: 1 / 79, 0.2: 1 / 14.1, 0.3: 1 / 3.12, 0.4: 0.744 }], [1e17, 1e19, 300e-6, 10e-6, { 0.2: 1 / 22.9, 0.3: 1 / 4.53 }], [1e18, 3e15, 1e-6, 300e-6, { 0.3: 0.704, 0.35: 0.853 }], [1e19, 1e19, 300e-6, 300e-6, { 0.5: 68.3, 0.6: 13 }]]) {
+    const at = { Nd: per(Nd), Na: per(Na), Ln, Lp, tau: 1e-6 }, dev = wafer(at);
+    for (const [V, off] of Object.entries(times)) {
+      const { r, readings } = look(dev, { V: { right: +V } }), I = readings.find((x) => x.key === 'right current'), want = junctionCurrent(at, +V), w = r.warnings.find((q) => q.code === 'grid.error'), what = `n ${Nd}, p ${Na} at ${V} V`;
+      assert.ok(Math.abs(I.value / want / off - 1) < 0.02, `${what}: ${I.value / want} of the current`);
+      assert.ok(Math.abs((I.value - I.error) / want - 1) < 0.08, `${what}: ${I.value} is said to be ${I.value - I.error}, and ${want} is right`);
+      assert.equal(w?.trust, 'about', what);
+    }
+  }
+  // (in cells of 200 Debye lengths, where the correction is past trusting: in words, but not in silence)
+  const thick = wafer({ Nd: per(1e19), Na: per(1e19), Ln: 300e-6, Lp: 300e-6, tau: 1e-6 }).solve({ V: { right: 0.2 } });
+  assert.match(thick.warnings.find((w) => !w.note)?.message ?? 'nothing', /may be well off, by how much this can't say/);
+});
+
 // (a trap's states stay where they are, and a rate that fills and empties them is read at the nodes alone: the estimate puts the total 1.5% high where it is 12%)
 test('a trap that fills and empties on few cells: the grid said to be too coarse for it, and by how much not', () => {
   const { def, plan } = wider.graded(rng(hash('graded') + 700409)), fine = compile(def), { spec } = look(fine), call = { V: { [plan.side]: plan.V } }, dev = fine.regrid({ regions: finerGrid(fine.definition, spec, 1 / 1.5) }), { r, est, readings } = look(dev, call);

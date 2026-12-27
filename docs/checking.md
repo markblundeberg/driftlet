@@ -177,7 +177,7 @@ terminal's `V`, `current`, `charge` and `supply`, and the `total` of each of `bu
 with no finer grid, so `check(r, { refine: false })` gives it in a few milliseconds.
 
 `gridErrors.trust` says what it's worth. `'about'`: the error, mostly to a few percent of itself, a double layer
-thinner than its cell included, and what recombines in a depletion layer a few cells wide. `'at least'`: a floor, where a wall's cell is one to three Debye lengths long and can't be solved again (over a
+thinner than its cell included, and what recombines in a depletion layer a few cells wide or inside one cell. `'at least'`: a floor, where a wall's cell is one to three Debye lengths long and can't be solved again (over a
 graded material or a table of fixed charge, or an ion that doesn't move). Past that, or where a species runs out
 within a cell (a limiting current's or a fast reaction's thin layer), `gridErrors` is `null`, and the
 grid item says so in words; it is `null` too, with the reason there, for a device with a term it has no

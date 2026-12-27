@@ -321,7 +321,7 @@ export function primitives(model, state, ws, sites = null, cut = null) {
     const ends = list[0].ends;
     if (ends?.length) spreading[region].push({ from, to, g0, values, h, ends });
   }
-  const turn = new Float64Array(grid.nNodes); // φ̂″ in each segment
+  const turn = new Float64Array(grid.nNodes), lone = new Float64Array(grid.nNodes); // φ̂″ in each segment, and a layer's own in one it fills in part (cell-rate.js)
   regions.forEach((reg, r) => {
     const mat = materials[reg.material];
     if (mat.conductor) return; // (a uniform resistance carrying a constant current: nothing missed)
@@ -372,7 +372,12 @@ export function primitives(model, state, ws, sites = null, cut = null) {
       // (a straight grade's at the middle: ε's and D's with what share of themselves they change by per metre, cRef's as −ln cRef, a term of the drift)
       const mid = (x0 + x1) / 2, rise = (p) => (p ? (profileAt(p, x1) - profileAt(p, x0)) / (hk * profileAt(p, mid)) : 0);
       const epsMid = reg.gradeEpsr ? (profileAt(reg.gradeEpsr, mid) * EPS0 * RT) / (FARADAY * FARADAY) : epsHat, e1 = rise(reg.gradeEpsr), Dm = (i) => (reg.grade?.[i]?.D ? profileAt(reg.grade[i].D, mid) : mat.D[i]), d1 = (i) => rise(reg.grade?.[i]?.D), r1 = (i) => rise(reg.grade?.[i]?.cRef);
-      if (epsHat > 0) turn[g] = -((mobile[k] + mobile[k + 1]) / 2 + fixed(mid)) / epsMid + ((a1 + e1) * ws.rate[M.disp[g]]) / epsMid;
+      if (epsHat > 0) {
+        turn[g] = -((mobile[k] + mobile[k + 1]) / 2 + fixed(mid)) / epsMid + ((a1 + e1) * ws.rate[M.disp[g]]) / epsMid;
+        // (where one end is neutral the other's layer stops short of it, with the charge that can't move, a doping's, or where that isn't its sign what there is)
+        const mean = (net[k] + net[k + 1]) / 2, held = (still[k] + still[k + 1]) / 2 + fixed(mid);
+        if (Math.min(Math.abs(net[k]), Math.abs(net[k + 1])) < Math.abs(mean) / 2) lone[g] = -(held * mean > 0 ? held : mean) / epsMid;
+      }
       const steep = (i) => (ex ? (ex[i].v[k + 1] - ex[i].v[k]) / hk : 0) - (reg.velocity ? reg.velocity / Dm(i) : 0), bend = (i) => (ex ? (ex[i].d2[k] + ex[i].d2[k + 1]) / 2 : 0) + (reg.grade?.[i]?.cRef ? r1(i) * r1(i) : 0) + (reg.velocity ? (reg.velocity * d1(i)) / Dm(i) : 0);
       // (what the lights make of it per volume at the middle)
       const lit = (i) => lights.reduce((t, { lt, beam, multiple }) => (mid > beam.from && mid < beam.to ? t + lt.makes.reduce((n, q) => (q.i === i ? n + q.nu : n), 0) * multiple * beam.at(mid).value : t), 0);
@@ -434,7 +439,7 @@ export function primitives(model, state, ws, sites = null, cut = null) {
   // (an end whose box holds no charge to speak of, a neutral contact's, has no layer, whatever its Debye length)
   const most = ends.reduce((v, q) => Math.max(v, q.held), 0), content = ends.reduce((v, q) => v + q.content / 2, 0);
   for (const q of ends) if (q.charge > 1e-2 * most && q.charge > 1e-9 * content) bow.debye = Math.max(bow.debye, q.debye);
-  return { b, a, charge, bow, turn };
+  return { b, a, charge, bow, turn, lone };
 }
 
 // sinh(a)/a over sinh(b)/b, at any size of either
@@ -620,7 +625,7 @@ export function gridError(accepted, { cold = holdsSeeds(accepted) } = {}) {
   p ??= primitives(model, state, ws, sites);
   let { raw, e, reason } = all(p);
   // (the rates inside the cells, at the levels that gives)
-  if (!reason && ratesWithin(model, state, ws, M, p.turn, p.b, e)) ({ raw, e, reason } = all(p));
+  if (!reason && ratesWithin(model, state, ws, M, p.turn, p.lone, p.b, e)) ({ raw, e, reason } = all(p));
   if (reason) return { ok: false, reason: `no estimate: ${reason}`, declined: ['the linear solve'] };
   // how far the linear part goes
   let largest = 0, node = -1;
