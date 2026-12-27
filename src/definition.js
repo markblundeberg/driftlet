@@ -472,7 +472,7 @@ function conductorFace(idef, path, f, matL, matR, regions, species, speciesIndex
     need(new Set(all.map((t) => t.name)).size === all.length, `${where}: a participant appears twice; give the net reaction`);
     // (a participant that isn't a species is fixed: a solid's, the solvent's, a gas's, at its μ; one
     // labelled with its side, 'e-(left)', is that side's, faceParticipant; a surface species the face's own)
-    const { terms, fixedA, fixed } = fixedOf(rdef, all, rp, where, RT, (name) => isLabelled(name, speciesIndex) || onSurface(name) >= 0,
+    const { terms, fixedA, fixed } = fixedOf(rdef, all, rp, where, RT, (name) => isLabelled(name, speciesIndex) || onSurface(name) >= 0, [...speciesIndex.keys(), ...surface.map((x) => x.name)],
       (name) => (onSurface(name) >= 0 ? "the face's surface species" : 'a species of the device'), surface.length ? "is neither a species nor the face's surface species" : undefined);
     const sides = [{ mat: matL, region: regions[f].name }, { mat: matR, region: regions[f + 1].name }];
     const nu = terms.map((t) => {
@@ -579,7 +579,7 @@ function zeroChargeOf(zc, path, solution, metal, species, speciesIndex, T, RT, l
     need(why === null, `${vp} ${why}; or write the couple alone, vs: { equation, fixed, at }, read as written`);
   }
   // (a solid's, a gas's: fixed at its μ, as in a reaction, its share Σν·μ in the couple's sum)
-  const { terms, fixedA } = electrode ? { terms: [], fixedA: 0 } : fixedOf(zc.vs, stoichiometry(zc.vs, vp), vp, where, RT, (name) => speciesIndex.has(name));
+  const { terms, fixedA } = electrode ? { terms: [], fixedA: 0 } : fixedOf(zc.vs, stoichiometry(zc.vs, vp), vp, where, RT, (name) => speciesIndex.has(name), [...speciesIndex.keys()]);
   need(isObject(zc.vs.at), electrode ? `${vp}.at must give the electrode's ion its concentration (mol/m³): at: { '${zc.vs.ion}': c }` : `${vp}.at must map each of the couple's dissolved species to its concentration (mol/m³)`);
   // One rule for at, in every case: any species of the solution beside the face, each at a positive
   // concentration (so the bulk's own composition can be given whole, not sliced down to the couple); an
@@ -861,7 +861,7 @@ function nonConductorReactions(idef, path, f, matL, matR, regions, species, spec
     fields(rdef, rp, ['equation', 'nu', 'k0', 'alpha', 'fixed', 'srh', 'saturating']);
     const all = stoichiometry(rdef, rp), where = rdef.equation === undefined ? `${rp}.nu` : `${rp}.equation`;
     need(new Set(all.map((t) => t.name)).size === all.length, `${where}: a participant appears twice; give the net reaction`);
-    const { terms, fixedA, fixed } = fixedOf(rdef, all, rp, where, RT, (name) => isLabelled(name, speciesIndex));
+    const { terms, fixedA, fixed } = fixedOf(rdef, all, rp, where, RT, (name) => isLabelled(name, speciesIndex), [...speciesIndex.keys()]);
     const nu = [];
     for (const t of terms) {
       const { i, side } = faceParticipant(t.name, where, sides, species, speciesIndex);
@@ -1000,8 +1000,9 @@ export function electrodeDisagrees(e, z) {
 // names nothing else: a name the reaction doesn't have (a misspelling) or one of the device's own
 // (whose level is the device's, so the entry would be ignored) is refused (1.x's checkFixed), and so
 // is a reaction every participant of which is fixed (it changes nothing in the device). Returns the
-// device's own participants (terms), the constant (fixedA) and the fixed participants' names.
-function fixedOf(rdef, terms, rp, where, RT, own, whose = () => 'a species of the device', isNot = 'is not a species') {
+// device's own participants (terms), the constant (fixedA) and the fixed participants' names. A name that is neither gets
+// the device's own (known) first: a μ given for a species misspelt would make it a reservoir, with no word.
+function fixedOf(rdef, terms, rp, where, RT, own, known, whose = () => 'a species of the device', isNot = 'is not a species') {
   const fp = `${rp}.fixed`, fixed = rdef.fixed;
   need(fixed === undefined || isObject(fixed), `${fp} must map the participants that aren't species to their μ (J/mol): a solid, the solvent, a gas at a set pressure`);
   const rest = [], names = [];
@@ -1009,7 +1010,7 @@ function fixedOf(rdef, terms, rp, where, RT, own, whose = () => 'a species of th
   for (const t of terms) {
     if (own(t.name)) { rest.push(t); continue; }
     need(fixed !== undefined && Object.hasOwn(fixed, t.name) && fixed[t.name] !== undefined,
-      `${where}: '${t.name}' ${isNot}, so give its μ in ${fp} (J/mol: a fixed-activity neutral, such as a solid, the solvent or a gas at a set pressure)` +
+      `${where}: '${t.name}' ${isNot} (the device has ${known.join(', ')}). If it's a slip for one of them, spell it so; if it's held at a fixed activity (a solid, the solvent, a gas at a set pressure), give its μ in ${fp} (J/mol)` +
       (/^\d+\D/.test(t.name) ? `; if ${t.name.match(/^\d+/)[0]} is a coefficient, put a space after it` : ''));
     fixedA -= (t.nu * finite(fixed[t.name], `${fp}.${t.name} (its μ, J/mol)`)) / RT;
     names.push(t.name);
@@ -1492,7 +1493,7 @@ function portsOf(def, regions, materials, species, speciesIndex, grid, contacts,
       need(new Set(all.map((t) => t.name)).size === all.length, `${where}: a participant appears twice; give the net reaction`);
       // (a participant neither a species nor the port's surface species is fixed: a solid's, a gas's, at its μ)
       const onSurface = (name) => surface.some((x) => x.name === name);
-      const { terms, fixedA, fixed } = fixedOf(rdef, all, rp, where, RT, (name) => speciesIndex.has(name) || onSurface(name),
+      const { terms, fixedA, fixed } = fixedOf(rdef, all, rp, where, RT, (name) => speciesIndex.has(name) || onSurface(name), [...speciesIndex.keys(), ...surface.map((x) => x.name)],
         (name) => (onSurface(name) ? "the port's surface species" : 'a species of the device'), "is neither a species nor the port's surface species");
       const nu = terms.map((t) => {
         const s = surface.findIndex((x) => x.name === t.name);
@@ -2150,7 +2151,7 @@ export function normalize(def, cells = null) {
     const where = rdef.equation === undefined ? `${path}.nu` : `${path}.equation`;
     need(new Set(all.map((t) => t.name)).size === all.length, `${where}: a participant appears twice; give the net reaction`);
     // (a participant that isn't a species is fixed at its μ: the solvent, a solid, a gas, ATP)
-    const { terms, fixedA, fixed } = fixedOf(rdef, all, path, where, RT, (name) => speciesIndex.has(name));
+    const { terms, fixedA, fixed } = fixedOf(rdef, all, path, where, RT, (name) => speciesIndex.has(name), [...speciesIndex.keys()]);
     const nu = terms.map((t) => ({ i: speciesIndex.get(t.name), nu: t.nu }));
     need(nu.some((t) => t.nu < 0) || fixed.length > 0, `${where}: nothing is consumed (generation from a reservoir needs a fixed participant: give the reservoir, the solvent or a solid, its μ in ${path}.fixed)`);
     need(nu.reduce((s, p) => s + p.nu * species[p.i].z, 0) === 0, `${path}: charge is not balanced${fixed.length ? ' (fixed participants are neutral)' : ''}`);
@@ -2170,7 +2171,7 @@ export function normalize(def, cells = null) {
     const kf = new Float64Array(materials.length), runs = new Uint8Array(materials.length), off = [], params = new Array(materials.length).fill(null);
     for (const [mname, v] of Object.entries(table)) {
       const mp = `${path}.${given[0]}.${mname}`;
-      need(materialIndex.has(mname), `${mp}: unknown material`);
+      need(materialIndex.has(mname), `${mp}: unknown material (the definition has ${materials.map((m) => `'${m.name}'`).join(', ')})`);
       const m = materialIndex.get(mname), mat = materials[m];
       need(!mat.conductor, `${mp}: '${mname}' is a conductor`);
       for (const { i } of nu) need(mat.present[i], `${mp}: '${species[i].name}' is absent from material '${mname}'`);

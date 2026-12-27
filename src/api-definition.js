@@ -882,6 +882,9 @@ export function translate(input) {
     need(!names.has(r.name), `${path}.name: '${r.name}' names two regions (each region's name is its own)`);
     names.add(r.name);
     keysOf(r, path, REGION, REGION_RENAMES);
+    // (a slip in the name, said before a face or a bath is read against a material that isn't there)
+    const mat = def.materials?.[r.material];
+    need(mat !== undefined || !isObj(def.materials), `${path}.material: unknown material ${shown(r.material)} (the definition has ${Object.keys(def.materials ?? {}).map((m) => `'${m}'`).join(', ')})`);
     const { donors, acceptors, grade, ...rest } = r;
     if (donors !== undefined || acceptors !== undefined) {
       need(r.fixedCharge === undefined, `${path}: give donors/acceptors (mol/m³) or fixedCharge (C/m³), not both`);
@@ -905,7 +908,6 @@ export function translate(input) {
       for (const name of Object.keys(grade.species ?? {})) graded.push({ at: `${path}.grade.${name}`, as: `${path}.grade.species.${name}` });
     }
     // (a strictly neutral region written whole, which a cold advance starts from node by node)
-    const mat = def.materials?.[r.material];
     if (mat?.epsr === 0 && isObj(mat.species) && isObj(r.c0) && !isTable(rest.fixedCharge)) {
       const zOf = (/** @type {string} */ n) => (mat.species[n] ? def.species?.find((s) => s.name === n)?.z : undefined);
       if (Object.keys(mat.species).every((n) => !zOf(n) || r.c0[n] !== undefined)) rest.c0 = balanced(r.c0, zOf, (rest.fixedCharge ?? 0) / FARADAY);

@@ -177,8 +177,14 @@ test('through the facade: iron\'s rest potential against the bath\'s AgAgCl, Ner
   near(a.terminals.left.current, b.terminals.left.current, 1e-12, 'zeroCharge against Ag|AgCl, and its number');
   near(a.terminals.left.charge, b.terminals.left.charge, 1e-12, 'the metal\'s charge, so');
   const says = (d, pattern) => assert.throws(() => compile2(d), (e) => e.name === 'DefinitionError' && pattern.test(e.message), `expected ${pattern}`);
-  says(def({ equation: 'Fe2+ + 2 e- = Fe(s)', k0: 1e-3 }), /^interfaces\["Pt\|water"\]\.reactions\[0\]\.equation: 'Fe\(s\)' is not a species, so give its μ in interfaces\["Pt\|water"\]\.reactions\[0\]\.fixed/);
+  says(def({ equation: 'Fe2+ + 2 e- = Fe(s)', k0: 1e-3 }), /^interfaces\["Pt\|water"\]\.reactions\[0\]\.equation: 'Fe\(s\)' is not a species \(the device has [^)]*Fe2\+[^)]*\)\. .*give its μ in interfaces\["Pt\|water"\]\.reactions\[0\]\.fixed/);
+  // (a species misspelt, too, and told only to give a μ the page made it a reservoir, its current wrong with no word: the device's own names come first)
+  says(def({ equation: 'Fe+2 + 2 e- = Fe(s)', k0: 1e-3, fixed: { 'Fe(s)': 0 } }), /'Fe\+2' is not a species \(the device has K\+, Cl-, Fe2\+, e-\)\. If it's a slip for one of them, spell it so; if it's held at a fixed activity/);
   says(def({ equation: 'Fe2+ + 2 e- = Fe(s)', k0: 1e-3, fixed: { 'Fe(s)': 0, Fe: 0 } }), /^interfaces\["Pt\|water"\]\.reactions\[0\]\.fixed\.Fe: not a participant of the reaction/);
+  // (a material misspelt gets the definition's own names, at a bath's end before the bath is read against it)
+  const swap = (r, material) => { const d = def({ equation: 'Fe2+ + 2 e- = Fe(s)', k0: 1e-3, fixed: { 'Fe(s)': 0 } }); d.regions[r].material = material; return d; };
+  for (const [r, name] of [[0, 'platinum'], [1, 'Water']]) says(swap(r, name), new RegExp(`^regions\\[${r}\\]\\.material: unknown material "${name}" \\(the definition has 'water', 'Pt'\\)$`));
+  says({ ...swap(0, 'Pt'), bulkReactions: [{ equation: 'Fe2+ + 2 Cl- = salt', fixed: { salt: 0 }, kf: { sea: 1 } }] }, /^bulkReactions\[0\]\.kf\.sea: unknown material \(the definition has 'water', 'Pt'\)$/);
 });
 
 test('a fixed participant is checked: its μ given and finite, a name the reaction has and no species, neutral, and not every participant', () => {
