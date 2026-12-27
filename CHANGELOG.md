@@ -3,9 +3,9 @@
 driftlet follows semantic versioning: from 1.0, a change that breaks working code comes only with a
 major version.
 
-## Unreleased
+## 2.9.0 (2026-12-27)
 
-2.8.1 is about pages written by an AI in one go: some 170 were, for questions like "why does a statue turn green?", and what stopped them, or misled them in silence, is mended. First, what may change
+2.9.0 is about pages written by an AI in one go: some 170 were, for questions like "why does a statue turn green?", and what stopped them, or misled them in silence, is mended. First, what may change
 on a page that already runs.
 
 **Numbers that can change, and are right now**

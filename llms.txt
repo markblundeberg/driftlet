@@ -9,7 +9,7 @@ A device is plain data, and `compile(def)` makes an immutable device from it, ho
 pass as `from`, and returns one result, `{ ok, reason?, warnings, …readouts }`.
 
 Read this page whole, then the template nearest your device, then the reference page for your question. A number
-after `// =>` is what its line prints. Each page is at `https://cdn.jsdelivr.net/npm/driftlet@2.8.0/docs/<file>`.
+after `// =>` is what its line prints. Each page is at `https://cdn.jsdelivr.net/npm/driftlet@2.9.0/docs/<file>`.
 
 | in docs/ | what's there |
 |---|---|
@@ -29,7 +29,7 @@ after `// =>` is what its line prints. Each page is at `https://cdn.jsdelivr.net
 
 ## Imports
 
-From `https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/`, the version pinned: `index.js`, `kit.js`, `plot.js` and
+From `https://cdn.jsdelivr.net/npm/driftlet@2.9.0/dist/`, the version pinned: `index.js`, `kit.js`, `plot.js` and
 `worker.js`. Not jsDelivr's `+esm`, which bundles each alone: one copy's result is
 refused by another's helpers. From npm: `driftlet`, `driftlet/kit`, ….
 
@@ -54,9 +54,9 @@ called after every step, a failure too (`info.failed`, with the last good `resul
 <p>Solved: the junction, in one dimension. Assumed: a lifetime of 0.1 µs. By hand: nothing. Left out: its edges, and its heating.</p>
 <small id="status"></small>
 <script type="module">
-import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/index.js';
-import { ohmic, semiconductor, live, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/kit.js';
-import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/plot.js';
+import { units } from 'https://cdn.jsdelivr.net/npm/driftlet@2.9.0/dist/index.js';
+import { ohmic, semiconductor, live, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.9.0/dist/kit.js';
+import { bandDiagram } from 'https://cdn.jsdelivr.net/npm/driftlet@2.9.0/dist/plot.js';
 
 const def = {
   T: 300,
@@ -403,10 +403,10 @@ An electrode's template too: `V` is the wire's potential against an Ag/AgCl refe
 <p>Solved: how the ions move and react in the 0.1 mm of still water next to the wire. Assumed: that thickness, and the reaction's speed. By hand: the line marked so. Left out: the wire's roundness, which draws in more iron, and its own charging, over in microseconds.</p>
 <small id="status"></small>
 <script type="module">
-import { compile, FARADAY } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/index.js';
-import { ohmic, bath, half, aqueous, metal, AgAgCl, IONS, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/kit.js';
-import { lineChart } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/plot.js';
-import { compileInWorker } from 'https://cdn.jsdelivr.net/npm/driftlet@2.8.0/dist/worker.js';
+import { compile, FARADAY } from 'https://cdn.jsdelivr.net/npm/driftlet@2.9.0/dist/index.js';
+import { ohmic, bath, half, aqueous, metal, AgAgCl, IONS, statusLine } from 'https://cdn.jsdelivr.net/npm/driftlet@2.9.0/dist/kit.js';
+import { lineChart } from 'https://cdn.jsdelivr.net/npm/driftlet@2.9.0/dist/plot.js';
+import { compileInWorker } from 'https://cdn.jsdelivr.net/npm/driftlet@2.9.0/dist/worker.js';
 
 const bulk = { 'H+': 500, 'Cl-': 535, 'Fe3+': 5, 'Fe2+': 10 }; // mM (Fe³⁺ needs acid)
 const def = {
