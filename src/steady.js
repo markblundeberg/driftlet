@@ -2089,10 +2089,17 @@ function atSource(model, controls) {
 // (cold.sealed speaks only where a cold start chose for the user: a sealed stretch's amount is the c0 the
 // definition gave, which is no news, but a terminal's charge conserved under a held current starts at 0,
 // which nothing in the definition said; said of every first solve of every sealed cell, it would teach its
-// reader to skip it. A battery's charge is conserved too, but only together with what its electrodes hold, its c0:
-// so a terminal counts where some combination is of the terminals' charges alone, the amounts eliminated)
+// reader to skip it. A battery's charge is conserved too, but only together with what its electrodes hold, its c0.
+// So a terminal counts where some combination is of charge alone, the amounts eliminated; and of those the net charge
+// of each piece of the device its ions or electrons run through (a metal plate's, a solution's) is no amount a c0 gives, being neutral)
 export function chargedAtRest(model, controls = {}) {
-  const ns = model.facts.ns, rows = model.drive(controls).conserved.map((w) => new Map(w));
+  const { facts: { ns, stretches }, layout: L, spec: { grid, regions } } = model, rows = model.drive(controls).conserved.map((w) => new Map(w));
+  if (!rows.some((w) => [...w.keys()].some((s) => s >= ns))) return [];
+  const root = regions.map((_, r) => r), find = (r) => (root[r] === r ? r : find(root[r])), pieces = new Map();
+  const charged = stretches.lists.map((list, s) => ({ s, z: L.gauge[list[0]], at: list.map((row) => grid.nodeRegion[L.node[row]]) })).filter(({ z }) => z);
+  for (const { at } of charged) for (const r of at) root[find(r)] = find(at[0]);
+  for (const { s, z, at: [r] } of charged) pieces.set(find(r), (pieces.get(find(r)) ?? new Map()).set(s, z));
+  rows.push(...pieces.values());
   for (let s = 0; s < ns; s++) {
     const k = rows.findIndex((w) => w.get(s));
     if (k < 0) continue;

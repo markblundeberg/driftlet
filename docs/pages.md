@@ -23,8 +23,8 @@ slider.oninput = () => dev.set({ V: { right: +slider.value } });
   fails, a cold solve at the whole drive. Naming `I` at a terminal held at `V` switches it, and
   naming `V` switches it back: `set({ I: { right: 0 } })` disconnects the right one, a gate or a
   charged plate then keeping its charge through every `edit()` while its voltage moves, and
-  `set({ V: { right: 1 } })` connects it again. A cold solve (`info.start`) knows no earlier charge:
-  it takes none, and its warning `cold.sealed` says so.
+  `set({ V: { right: 1 } })` connects it again. A cold solve (`info.start`), as an edit of a
+  region's `c0` starts, knows no earlier charge: it takes none, and its warning `cold.sealed` says so.
 - **`edit(patch)`** is a hardware change, as `dev.edit(patch)` takes it ('/'-paths by name,
   `{ 'regions/n/length': 2e-6 }`): the edited device, the last good state carried to it and solved
   at the drive (afresh, where the carry says it couldn't keep an amount). Between transient frames (the last result an `advance()` frame's, not steady) with no

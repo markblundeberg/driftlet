@@ -309,6 +309,24 @@ test('cold.sealed is for a charge the definition leaves unsaid: a plate let go o
   assert.deepEqual(r.warnings.map((w) => w.code), []);
 });
 
+test('and it speaks for every charge no c0 gives, on a metal\'s plate as on a contact\'s, whichever end is let go; not for a couple\'s wire', () => {
+  const salt = { 'Na+': 100, 'Cl-': 100 }, couple = { 'H+': 1000, 'Cl-': 1050, 'Fe3+': 10, 'Fe2+': 10 }, rx = { reactions: [{ ...half('Fe3+ + e- = Fe2+'), k0: 1e-3 }] }, off = { I: 0 }, on = { V: 0 };
+  const Pt = (name) => ({ name, material: 'Pt', length: 1e-6 }), face = (zeroCharge, more) => ({ capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.3 }, ...more }), e = (drive) => ohmic({ carriers: ['e-'], ...drive });
+  const cell = (c0, first, second, left, right) => compile({ T: 298.15, library: [aqueous(Object.keys(c0), { epsr: 0 }), metal('Pt')], regions: [Pt('a'), { name: 'w', material: 'water', length: 1e-5, c0 }, ...(second ? [Pt('b')] : [])],
+    interfaces: { 'a|w': first, ...(second && { 'w|b': second }) }, contacts: { left: e(left), right: second ? e(right) : bath(c0, { reference: 'phi', ...right }) } });
+  // (the voltage of uncharged plates: their potentials of zero charge, one less the other)
+  for (const [name, dev, V, said] of [
+    ['a wire', cell(salt, face(0.1), null, off, on), 0.1, 'left'], ['its bath', cell(salt, face(0.1), null, on, off), 0.1, 'right'], ['two wires', cell(salt, face(0.1), face(-0.2), off, on), 0.3, 'left'],
+    ['a couple\'s wire beside one that only stores', cell(couple, face(0.1, rx), face(-0.2), off, on), null, 'left'],
+    ['a couple\'s wire', cell(couple, face(0.1, rx), null, off, on), null, null], ['the couple\'s bath', cell(couple, face(0.1, rx), null, on, off), null, null], ['a couple between its two wires', cell(couple, face(0.1, rx), face(-0.2, rx), off, on), 0, null],
+  ]) for (const verb of name === 'two wires' || name === 'a couple\'s wire' ? ['solve', 'advance'] : ['solve']) {
+    const r = verb === 'solve' ? dev.solve() : dev.advance({ by: 1e-9, promise: false });
+    assert.ok(r.ok, `${name}: ${r.reason}`);
+    assert.deepEqual(r.warnings.filter((w) => w.code === 'cold.sealed').flatMap((w) => w.terminals), said ? [said] : [], `${name}, ${verb}`);
+    if (V !== null && verb === 'solve') assert.ok(Math.abs(r.terminals.left.V - r.terminals.right.V - V) < 1e-6, `${name}: ${r.terminals.left.V - r.terminals.right.V} V for ${V}`);
+  }
+});
+
 test('two pieces of one material may give a species twice with the same numbers', () => {
   const lib = aqueous(['Na+', 'Cl-'], { epsr: 0 }), water = lib.materials.water;
   const build = (extra) => compile({

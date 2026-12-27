@@ -2,8 +2,8 @@
 // or is refused where nothing feeds the species and every solve from it would hold the old amount unsaid.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compile, FARADAY } from '../src/index.js';
-import { aqueous, bath, half, metal, ohmic, live } from '../src/kit.js';
+import { compile, EPS0, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { aqueous, bath, half, live, metal, ohmic, statusLine } from '../src/kit.js';
 
 const T = 298.15, salt = (c) => ({ 'K+': c, 'Cl-': c }), phi = { reference: 'phi' };
 const film = (c, sealed) => ({ T, library: [aqueous(['K+', 'Cl-'], { epsr: 0 })], regions: [{ name: 'film', material: 'water', length: 1e-5, c0: salt(c) }],
@@ -75,4 +75,24 @@ test('an edit of a bath\'s c may list a species the bath seals at a trace, as ba
   const a = dev.edit({ 'contacts/left/bath/c': { 'K+': 20, 'Cl-': 20, 'A-': 1e-6 } }), b = dev.edit({ 'contacts/left/bath/c': { 'K+': 20, 'Cl-': 20 } });
   assert.deepEqual(ok(a.solve()).c, ok(b.solve()).c);
   assert.throws(() => dev.edit({ 'contacts/left/bath/c': { 'K+': 20, 'Cl-': 19, 'A-': 1 } }), /'A-' is in c too/);
+});
+
+test('a new c0 takes the charge of a plate let go, and says so: two platinum wires in salt water, on a live page', async () => {
+  // by hand, each face drops Q/C beside its potential of zero charge, and (2RT/F)·asinh(Q/√(8εRTc)) in its layer (Gouy, Chapman, Stern): Q at 0.9 V in 100 mM stays through the rest
+  const C = 0.2, eps = 78.3, VT = (GAS_CONSTANT * T) / FARADAY, volts = (Q, c) => 0.3 + (2 * Q) / C + 4 * VT * Math.asinh(Q / Math.sqrt(8 * eps * EPS0 * GAS_CONSTANT * T * c));
+  let Q = 0; for (let step = 0.1; step > 1e-9; step /= 2) if (volts(Q + step, 100) < 0.9) Q += step;
+  const face = (zeroCharge) => ({ capacitance: { C, zeroCharge }, diffuse: { epsr: eps } }), plate = (name) => ({ name, material: 'Pt', length: 1e-6 }), wire = () => ohmic({ carriers: ['e-'], V: 0 });
+  const L = live({ T, library: [aqueous(['K+', 'Cl-'], { epsr: 0 }), metal('Pt')], regions: [plate('a'), { name: 'film', material: 'water', length: 1e-4, c0: salt(100) }, plate('b')], interfaces: { 'a|film': face(0.1), 'film|b': face(-0.2) }, contacts: { left: wire(), right: wire() } });
+  const at = async (step) => { const { result, info } = await step; return { V: ok(result).terminals.left.V, said: statusLine(info) }; }, keeps = ({ V, said }, by) => Math.abs(V - by) < 1e-3 && said === '';
+  await at(L.set({ V: { left: 0.9 } }));
+  for (const [name, step, by] of [['let go', () => L.set({ I: { left: 0 } }), 0.9], ['a longer wire', () => L.edit({ 'regions/a/length': 2e-6 }), 0.9], ['a thinner layer', () => L.edit({ 'interfaces/a|film/capacitance/C': 0.25 }), volts(Q, 100) + Q / 0.25 - Q / C]]) {
+    const r = await at(step());
+    assert.ok(keeps(r, by), `${name}: ${r.V} V, by hand ${by}, "${r.said}"`);
+  }
+  await at(L.edit({ 'interfaces/a|film/capacitance/C': C }));
+  for (const c of [120, 100]) {
+    const r = await at(L.edit({ 'regions/film/c0': salt(c) }));
+    assert.ok(keeps(r, volts(Q, c)) || /no charge on 'left'/.test(r.said), `${c} mol/m³: ${r.V} V, where the charge there was gives ${volts(Q, c)}, "${r.said}"`);
+  }
+  L.close();
 });

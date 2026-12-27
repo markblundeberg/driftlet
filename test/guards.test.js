@@ -59,6 +59,7 @@ test('no list a device\'s size spreads into a call\'s arguments (Math.max/min/hy
   const { readdirSync, readFileSync } = await import('node:fs');
   const bounded = [
     ['grid.js', 'Math.max(...least)', 'a region each'],
+    ['steady.js', 'rows.push(...pieces.values())', 'the regions'],
     ['definition.js', 'Math.max(...list.filter((j) => j !== i)', 'a Maxwell–Stefan mixture\'s species'],
     ['definition.js', 'Math.max(...v)', 'a Maxwell–Stefan mixture\'s species'],
     ['probe.js', 'Math.max(...r.map(Math.abs)', 'a coupled group\'s members'],
