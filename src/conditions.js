@@ -405,9 +405,10 @@ export function brokenDown(model, u, uLo) {
 }
 
 // Electrons or holes drifting faster than a crystal lets them (some 1e5 m/s in silicon, two or three times that in the fastest), where that
-// sets the current: in a stretch they keep neutral themselves, a channel or a short bar, the current is their number times their speed, so it
-// reads high by as much. A depletion layer's few outrun it too, and change nothing: what they carry is what reaches them. There φ bends
-// as the fixed charge has it, ε|φ''| over the carriers' own charge. Said where the fast stretch takes OUTRUN_VOLTS or more.
+// sets the current. The few in a depletion layer or a photodiode outrun it too, and change nothing: slower, there would be more of them, and
+// what they carry is what reaches them. It does where a doping sets their number (over OUTRUN_VOLTS of a stretch, or in an undoped bar, neutral
+// from end to end), or where they carry more than would fit at that speed: the charge that stands beside them, and the 2ε·V/L² a voltage V
+// brings into a length L. Said where the fast stretch takes OUTRUN_VOLTS or more.
 const etaSlots = new WeakMap(); // (a layout's slots of the carriers' levels, node by node)
 const OUTRUN = 3e5, SATURATED = 1e5, OUTRUN_VOLTS = 0.1; // m/s, m/s, V
 export function outrun(model, u, uLo, Vhat) {
@@ -416,7 +417,8 @@ export function outrun(model, u, uLo, Vhat) {
   if (!carriers.length) return [];
   if (!etaSlots.has(L)) etaSlots.set(L, ['phi', ...carriers].map((i) => Int32Array.from({ length: grid.nNodes }, (_, g) => L.slotOf.get(i === 'phi' ? `phi@${g}` : `eta@${g}:${i}`) ?? -1)));
   const [phis, ...slots] = etaSlots.get(L), phi = (g) => (phis[g] < 0 ? NaN : u[phis[g]] + uLo[phis[g]]), step = (j, g) => { const a = slots[j][g], b = slots[j][g + 1]; return a < 0 || b < 0 ? NaN : Math.abs(u[b] - u[a] + (uLo[b] - uLo[a])); };
-  let amounts = null, worst = null, run = null;
+  let amounts = null, run = null;
+  const runs = [];
   const density = (g, i) => {
     if (!amounts) { const { amount } = evaluateState(model, u, uLo, Vhat, workspace(model)); amounts = new Map(); for (const st of L.stores) if (st.of === 'species' && !st.isotherm && carriers.includes(st.species) && /^region:/.test(st.record)) amounts.set(`${st.box}:${st.species}`, amount[st.index] / st.measure); }
     return amounts.get(`${g}:${i}`) ?? 0;
@@ -429,22 +431,26 @@ export function outrun(model, u, uLo, Vhat) {
       const push = Math.abs(phi(g + 1) - phi(g)); // (by the field: where few are left, at a contact, they diffuse as fast and it sets nothing)
       const speeds = carriers.map((i, j) => (m.present[i] ? (m.D[i] * Math.min(step(j, g), push)) / h : 0));
       if (!speeds.some((v) => v > OUTRUN)) { run = null; continue; }
-      const c = (j) => Math.min(density(g, carriers[j]), density(g + 1, carriers[j])), flows = speeds.map((v, j) => (v > 0 ? v * c(j) : 0)), k = flows.indexOf(flows.reduce((a, b) => Math.max(a, b), 0)), bend = (q) => (q > grid.regionStart[r] && q < grid.regionEnd[r] ? Math.abs((phi(q + 1) - phi(q)) / (grid.x[q + 1] - grid.x[q]) - (phi(q) - phi(q - 1)) / (grid.x[q] - grid.x[q - 1])) / ((grid.x[q + 1] - grid.x[q - 1]) / 2) : 0);
-      const neutral = !(m.epsr > 0) || m.epsr * EPS0 * VT * Math.max(bend(g), bend(g + 1)) < 0.5 * FARADAY * c(k);
-      if (!neutral || !(speeds[k] > OUTRUN)) { run = null; continue; }
-      run ??= { r, i: carriers[k], from: grid.x[g], volts: 0, speed: 0 };
-      run.volts += step(k, g) * VT; run.to = grid.x[g + 1];
+      const c = carriers.map((i) => Math.min(density(g, i), density(g + 1, i))), flows = speeds.map((v, j) => (v > 0 ? v * c[j] : 0)), k = flows.indexOf(flows.reduce((a, b) => Math.max(a, b), 0)), i = carriers[k];
+      if (!(speeds[k] > OUTRUN)) { run = null; continue; }
+      const doping = (reg.fixedProfile ? profileAt(reg.fixedProfile, (grid.x[g] + grid.x[g + 1]) / 2) : reg.fixedCharge) / FARADAY, beside = carriers.reduce((q, i2, j) => (j === k ? q : q + species[i2].z * c[j]), doping);
+      if (run?.i !== i) runs.push(run = { r, i, from: grid.x[g], volts: 0, drop: 0, passes: 0, room: 0, held: 0, neutral: true, speed: 0, eps: m.epsr > 0 ? m.epsr * EPS0 : 0 });
+      run.volts += step(k, g) * VT; run.drop += push * VT; run.to = grid.x[g + 1];
+      run.passes += FARADAY * flows[k] * h; run.room += FARADAY * Math.abs(beside) * h; run.neutral &&= Math.abs(beside + species[i].z * c[k]) < 0.5 * c[k]; if (Math.abs(doping + species[i].z * c[k]) < 0.5 * c[k]) run.held += step(k, g) * VT;
       if (speeds[k] > run.speed) Object.assign(run, { speed: speeds[k], node: g });
-      if (!worst || run.volts > worst.volts) worst = run;
     }
   });
-  if (!(worst?.volts >= OUTRUN_VOLTS)) return [];
+  // (what a run carries, and the most that fits at SATURATED, A/m²; a region neutral from end to end holds its number whatever the voltage)
+  const size = (q) => q.to - q.from, carries = (q) => q.passes / size(q), most = (q) => (SATURATED * (q.room + (2 * q.eps * q.drop) / size(q))) / size(q);
+  const bar = (q) => q.neutral && q.from <= grid.x[grid.regionStart[q.r] + 1] && q.to >= grid.x[grid.regionEnd[q.r] - 1]; // (φ at a contact's node isn't an unknown)
+  const worst = runs.filter((q) => q.volts >= OUTRUN_VOLTS && (bar(q) || q.held >= OUTRUN_VOLTS || carries(q) > most(q))).reduce((a, b) => (a?.volts >= b.volts ? a : b), null);
+  if (!worst) return [];
   const { r, i, node, speed, volts, from, to } = worst, length = Number(((1.2 * regions[r].length * speed) / OUTRUN).toPrecision(2)), what = species[i].name === 'h+' ? 'holes' : 'electrons';
   return [{
     code: 'transport.outrun', where: nodeWords(spec, node), record: `region:${r}`, node, x: grid.x[node], species: species[i].name, speed, volts, region: regions[r].name, length, severity: speed / OUTRUN,
     message: `The current here may read several times too large: the ${what} at ${nodeWords(spec, node)} move at ${fig(speed / 1000, 2)} km/s, and in a real semiconductor they reach about 100 to 300 and go no faster.`,
     fix: `Make region '${regions[r].name}' longer, length: ${fig(length, 2)} or more at this voltage, or lower the voltage.`,
-    detail: `region:${r}: ${species[i].name} at up to ${speed.toExponential(2)} m/s (the lesser of D·|∇μ̄|/RT and μE) over ${(to - from).toExponential(2)} m that takes ${volts.toPrecision(3)} V, in a stretch neutral but for the carriers' own charge: mobility is a constant here, with no saturation velocity (some ${SATURATED.toExponential(0)} m/s in silicon), so the current grows with the field without end`,
+    detail: `region:${r}: ${species[i].name} at up to ${speed.toExponential(2)} m/s (the lesser of D·|∇μ̄|/RT and μE) over ${(to - from).toExponential(2)} m that takes ${volts.toPrecision(3)} V, carrying ${carries(worst).toExponential(2)} A/m² ${bar(worst) ? 'with the whole region neutral' : worst.held >= OUTRUN_VOLTS ? `their number the doping's over ${worst.held.toPrecision(2)} V of it` : `where ${most(worst).toExponential(2)} would fit at ${SATURATED.toExponential(0)} m/s`}: mobility is a constant here, with no saturation velocity (some ${SATURATED.toExponential(0)} m/s in silicon), so the current grows with the field without end`,
   }];
 }
 
