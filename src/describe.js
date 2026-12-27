@@ -11,7 +11,8 @@
 // else mol/m³; graded: its two ends'), its Debye length from Σz²c over what c0 lists, the carriers its
 // doping leaves, and, given no c0, the bath at its end or a port's in it, with its end cells where a
 // double layer forms there, and its cell count; a conductor its carrier and σ); each face
-// ('same material' where nothing is set there; else its structure, a capacitance's C and zeroCharge,
+// ('same material' where nothing is set there; else its structure, a capacitance's C and zeroCharge (one given
+// against a reference electrode with the V − φ it comes to),
 // a dipole, a diffuse layer's ε_r and sides, the species it passes by a law or blocks, its reactions
 // and their kinetics, its gates); each contact (its drive, its terminal, what it exchanges, its φ law,
 // and for a bath read through a reference ion where the bath's φ sits against its terminal: its SHE
@@ -37,6 +38,12 @@ function si(v, unit) {
   return `${+(v / f).toPrecision(3)} ${p}${unit}`;
 }
 const num = (v) => (Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-2 && v !== 0) ? v.toExponential(2) : String(+v.toPrecision(3)));
+// a metal's zero charge: V − φ, or its potential against a reference, { E, vs }, and the V − φ compile made of it (the gap beside the metal's plane holds it)
+const zeroCharge = (z, { planes, gaps }) => {
+  if (!isObj(z)) return `${num(z)} V`;
+  const { equation, ion, at } = z.vs, left = planes[0].name === 'metal';
+  return `${num(z.E)} V against ${equation ?? (ion ? `the ${ion} electrode` : 'its couple')} at ${Object.entries(at).map(([name, c]) => `${name} ${num(c)}`).join(', ')} mol/m³ (V − φ ${num(left ? -gaps[1].dipole : gaps.at(-2).dipole)} V)`;
+};
 const perCm3 = (c) => `${(c * AVOGADRO * 1e-6).toExponential(2)} cm⁻³`;
 const linkType = (l) => (typeof l === 'string' ? l : l?.G === 0 || l?.P === 0 ? 'blocked' : l?.type);
 // the largest of f over a list, as a loop (a spread of a list the grid sets into Math.max overflows the
@@ -173,7 +180,7 @@ export function describe(def) {
         return;
       }
       const cap = given.capacitance;
-      const law = fc.structure === 'capacitive' || fc.structure === 'conductor' ? (cap ? `capacitive, C = ${num(cap.C)} F/m²${cap.zeroCharge !== undefined ? `, zeroCharge ${num(cap.zeroCharge)} V` : ''}` : fc.structure) : fc.structure;
+      const law = fc.structure === 'capacitive' || fc.structure === 'conductor' ? (cap ? `capacitive, C = ${num(cap.C)} F/m²${cap.zeroCharge !== undefined ? `, zeroCharge ${zeroCharge(cap.zeroCharge, fc)}` : ''}` : fc.structure) : fc.structure;
       const align = fc.structure !== 'conductor' && Number.isFinite(fc.dipole) && fc.dipole !== 0 ? `, dipole ${num(fc.dipole)} V` : '';
       const neutralSide = (reg) => !materials[reg.material].conductor && !(materials[reg.material].epsr > 0);
       const sides = isObj(given.diffuse) ? [neutralSide(L) && L.name, neutralSide(R) && R.name].filter(Boolean) : [];

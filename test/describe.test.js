@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, FARADAY, GAS_CONSTANT, EPS0, AVOGADRO, DefinitionError } from '../src/index.js';
-import { describe, semiconductor, ohmic, bath, aqueous, metal, half, waterMu0, IONS, SEMICONDUCTORS, units } from '../src/kit.js';
+import { describe, semiconductor, ohmic, bath, aqueous, metal, half, waterMu0, IONS, SHE, SEMICONDUCTORS, units } from '../src/kit.js';
 
 const Si = semiconductor('Si');
 const pn = (grid = { hmin: 1e-9, hmax: 20e-9 }) => ({
@@ -103,6 +103,24 @@ test("describe() reads a bath-fed region's Debye length from its bath", () => {
   const lambda = debye(lib.materials.water.epsr, 2, 298.15);
   assert.ok(text.includes(`Debye length ${+(lambda * 1e9).toPrecision(3)} nm`), text);
   assert.match(text, /coarser than the Debye length/);
+});
+
+// (the docs' silver electrodes write it so, and describe() threw a TypeError on them)
+test("a metal's zero charge against a reference electrode is said as given, with the V − φ it comes to: textbook potentials, on either side of the metal", () => {
+  const fe = { 'Fe3+': 5, 'Fe2+': 5 }, said = (zeroCharge, at) => {
+    const face = { capacitance: { C: 0.2, zeroCharge }, diffuse: { epsr: 78.4 } }, z = Object.entries(at).reduce((q, [name, c]) => q + IONS[name].z * c, 0);
+    const text = describe({
+      T: 298.15, library: [aqueous([...Object.keys(at), 'Na+', 'ClO4-'], { epsr: 0 }), metal('Pt')],
+      regions: [{ name: 'a', material: 'Pt', length: 1e-6 }, { name: 'water', material: 'water', length: 1e-5, c0: { ...at, 'Na+': 100, 'ClO4-': 100 + z } }, { name: 'b', material: 'Pt', length: 1e-6 }],
+      interfaces: { 'a|water': face, 'water|b': face }, contacts: { left: ohmic({ carriers: ['e-'], V: 0 }), right: ohmic({ carriers: ['e-'], V: 0 }) },
+    });
+    return ['a \\| water', 'water \\| b'].map((name) => new RegExp(`^  ${name}: capacitive, C = 0\\.2 F/m², zeroCharge (.*) \\(V − φ (\\S+) V\\);`, 'm').exec(text)?.slice(1) ?? text);
+  };
+  // V − φ is on the hydrogen scale with the library's μ°: E°(Fe³⁺/Fe²⁺) 0.771 V, E°(Ag⁺/Ag) 0.799 V less 59.16 mV a decade under 1 M
+  for (const [words, V] of said({ E: 0, vs: { equation: 'Fe3+ + e- = Fe2+', at: fe } }, fe)) { assert.equal(words, '0 V against Fe3+ + e- = Fe2+ at Fe3+ 5, Fe2+ 5 mol/m³'); assert.ok(Math.abs(V - 0.771) < 3e-3, V); }
+  for (const [words, V] of said({ E: -0.7, vs: { ...half('Ag+ + e- = Ag(s)', { 'Ag(s)': 0 }), at: { 'Ag+': 10 } } }, { 'Ag+': 10 })) { assert.equal(words, '-0.7 V against Ag+ + e- = Ag(s) at Ag+ 10 mol/m³'); assert.ok(Math.abs(V - (0.799 - 2 * 0.05916 - 0.7)) < 2e-3, V); }
+  // the kit's electrode by its ion alone: SHE, H⁺ at 1 M
+  for (const [words, V] of said({ E: 0.25, vs: { ion: 'H+', offset: SHE.offset, at: { 'H+': 1000 } } }, { 'H+': 1000 })) { assert.equal(words, '0.25 V against the H+ electrode at H+ 1000 mol/m³'); assert.equal(V, '0.25'); }
 });
 
 // Butler–Volmer passes an equation's n electrons in one step, e^{α n Fη/RT}: water splitting written as its four-electron
