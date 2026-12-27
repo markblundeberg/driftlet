@@ -10,6 +10,12 @@ Scope stays sharp: 1D, local physics only (everything must keep the Jacobian blo
 pure JavaScript with no dependencies, fast enough for live demos. 2.x's API is frozen, so what's
 below adds to it.
 
+## First
+
+Three pages that ask before they tell: a cell whose pump is stopped, a Daniell cell, a nerve kicked twice. The reader says what
+will happen, then sees it. What they turn out to need comes before anything below, and an item below is started when a
+page asks for it.
+
 ## Next
 
 ### What a page could ask for

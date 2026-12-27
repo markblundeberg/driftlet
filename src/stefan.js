@@ -7,6 +7,9 @@
 //
 // CONTRACT
 //
+// Exports two laws, maxwellStefan (the diffusion) and volumeFlux (the carried part), in constitutive.js's form (at the end
+// here), and transportMatrix(p, c), the diffusion's L at a uniform composition, for readouts. The rest is their derivation.
+//
 // The diffusion. Write u_i = N_i/c_i (each species' velocity) and the friction matrix
 //   M_ij = (1/c_T)·(δ_ij·c_i·Σ_{k≠i} c_k/Đ_ik − (1 − δ_ij)·c_i c_j/Đ_ij),
 // a weighted graph Laplacian over every species of the mixture: symmetric, positive semidefinite,
@@ -45,8 +48,7 @@
 // a contact, a port or a face holds or links is the full potential, so Σ c_i∇η_i = 0 at a uniform
 // pressure (Gibbs–Duhem, the frame bookkeeping again, its projection taking out the discretisation's
 // residual alone), and a steady current's resistance is friction's alone (Li | salt | Li's R0 = the
-// dissipation over I², 9.648e-5 Ω·m² at 1 M; with the levels short of v̄_iλ̂, 46211a1, 9.762e-5, the gap
-// booked to the closure's pressure). Where one species alone takes room the others' levels are their
+// dissipation over I², 9.648e-5 Ω·m² at 1 M). Where one species alone takes room the others' levels are their
 // full potentials already (v̄ 0) and λ̂ moves that one's alone (van 't Hoff's v̄_S·Δc_T); under epsr > 0
 // (features.js carriesPressure) it stays its store's.
 //
@@ -60,9 +62,7 @@
 // solvent too, has a real, conserved flux. Its work, summed over a segment's species, is −u_ref·Σ c̃_i
 // Δη_i: with the levels the full potentials, the discrete Gibbs–Duhem residual times the volume flow,
 // the discretisation's (5e-8 of a polarized cell's dissipation; 1e-12 of R0's book); zero where v = 0
-// and for an ideal gas at uniform c_T (c̃_i Δη_i = Δc_i exactly with logarithmic means). (With the levels
-// short of v̄_iλ̂ it was v·Δλ, 1.2% of the polarized cell's dissipation; in the matrix's frame the
-// matrix's level off its Gibbs–Duhem one, nonzero at v = 0.)
+// and for an ideal gas at uniform c_T (c̃_i Δη_i = Δc_i exactly with logarithmic means).
 //
 // On a segment (h long): ∇η → Δη/h, and each c_i is that species' own Scharfetter–Gummel mean,
 //   c̃_i = −N_SG,i·h/(D·Δη_i) = c_L·B(d_i)·φ(e_i) = c_R·B(−d_i)·φ(−e_i),  φ(e) = expm1(e)/e,

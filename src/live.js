@@ -25,7 +25,8 @@
 // - advance(opts): one frame of a transient, dev.advance({ from: the last result, ...opts }) with the
 //   live device's budgetMs and promise unless opts gives its own: done: false where the budget stopped
 //   it, and the next frame continues from there (advance({ to, … }) again).
-// Each returns a promise of { result, info }: result the last good result (null before any), info {
+// - solve(opts), impedance(opts): the device's own verbs, for a curve beside the picture: they change nothing that's live.
+// Each but those two returns a promise of { result, info }: result the last good result (null before any), info {
 // ms, failed, start ('from' warm, 'carried', 'cold', 'stepped'), reason? (whenever it failed: the
 // call's, a change's error, or the closing), code, fix and detail (the call's, beside its reason), error? (a wrong change, refused alone: an invalid set()
 // or edit() among valid ones made with it; or the closing, the same words), warnings? }. Changes made while one runs are queued; when it ends, every queued set() and edit()

@@ -16,7 +16,7 @@ a reference ion says where its SHE level sits against the terminal voltage: 1.37
 - numbers that look like unit slips. `unitWarnings(def)` gives these alone, as
   `[{ code, message, fix, where }]`, `where` the number's path in the definition as written, `fix` what to write there: a D beyond
   1 m²/s (cm²/s?), a nonzero $`\mu^\circ`$ under 2000 J/mol (eV or kJ/mol?), a capacitance over
-  10 F/m² (µF/cm²?), a concentration over 1000 M, lengths over a metre or under an atom, a T
+  10 F/m² (µF/cm²?), a concentration over 1000 M, lengths of a metre or more, or under an atom, a T
   under 60 K (°C?), a light's flux over 10 mol/(m²·s), and so on. A diffusivity above 1 m²/s
   also appears in every result's `warnings`, with its path in `dev.definition` after merging the library;
 - double layers the grid won't resolve: end cells coarser than the Debye length (a result's
@@ -53,8 +53,7 @@ console.log(unitWarnings(def)[0].code); // => units.D
 
 ## Checking a result
 
-`check(r, { refine, tol, order, stability })` checks a result, and says what it compared, so a page can show
-that its numbers hold up. Each verdict rests on a second route to the same numbers, never on the
+`check(r, { refine, tol, order, stability })` checks a result, and says what it compared. Each verdict rests on a second route to the same numbers, never on the
 call's own say-so. `r` is the result a `solve`, an `advance`, a `branch` or a `carry` returned (a
 result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev, sol)`).
 
@@ -125,7 +124,7 @@ result knows its device; a copy doesn't, and is refused, as is 1.x's `check(dev,
 
 It returns `{ ok, items, text, gridErrors }`: `ok` when nothing failed, an item per check
 (`{ name, ok, summary, details }`, with `ok: null` for a prompt to look), `text`, a line per
-check marked `ok`, `FAIL` or `?`, ready to log or put on the page, and `gridErrors`, how far each
+check marked `ok`, `FAIL` or `?`, for the console (it's written for the page's author, not its reader), and `gridErrors`, how far each
 reading of a steady state is off on this grid ([below](#how-far-off-the-grid-is)).
 
 ```js

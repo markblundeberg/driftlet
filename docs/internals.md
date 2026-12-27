@@ -1303,8 +1303,8 @@ line, a table of fixed charge or a light through a varying cross-section.
 **Known to read low:** a corner of a fixed-charge table inside a cell of a strictly neutral region is taken as spread over the whole cell. A membrane whose charge falls
 twelvefold to a point and back is 2.6% off on the default grid and said 1.0%. With a region that ends at the corner, and so a node there, it is 0.07% off and said so.
 
-**When it's made.** The facade makes it when `r.warnings` is first read (api.js `warnedLater`): it is a quarter of a short warm
-solve, and a curve's points are read for their currents. It uses the factor Newton left if the device still has it, else one
+**When it's made.** The facade makes it when `r.warnings` is first read (api.js `warnedLater`): it costs a fifth to four fifths of a short warm
+solve (0.3 to 1.2 ms on four devices of 68 to 302 nodes), and a curve's points are read for their currents. It uses the factor Newton left if the device still has it, else one
 more Newton step from the state.
 
 Tests: grid-error.test.js, grid-kinds.test.js, grid-voice.test.js; how well it does,
@@ -1780,7 +1780,7 @@ a new code there, below, and in codes.md. A warning is never a refusal.
 | `units.D` | a diffusivity over 1 m²/s | |
 | `light.silicon` | `siliconSunlight()`'s beams on a material carrying another semiconductor's data | |
 | `units.gates` | Hodgkin and Huxley's gates at rates for another temperature | |
-| `transport.doping-mobility` | silicon's lightly doped mobility at 10¹⁷ cm⁻³ of dopants or more | |
+| `transport.doping-mobility` | silicon's lightly doped mobility at 10¹⁷ cm⁻³ of dopants or more (`describe`'s, not a result's) | |
 
 ("Crowded": in a region past twice `statistics.concentrated`'s bar, where a layer is thinner than an
 atom and no finer grid catches it.) The `grid.*` and `statistics.*` laws and their measurements are
