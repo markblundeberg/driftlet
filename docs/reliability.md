@@ -14,15 +14,13 @@ junction; the trouble comes after, with what real devices ask of it:
 - currents read from sums whose terms are 1e17 times bigger.
 
 Each of these makes a plain Newton solver fail, or worse, converge to the wrong answer. This page
-says what tests driftlet 2.0, what that testing found, and what is known not to work. Every number
-on it was measured on 2.0's code just before its release (3–4 December 2026), with the run it came
-from; where an instrument 1.26.0 had has no 2.x counterpart yet, it says so.
+says what tests driftlet, what that testing found, and what is known not to work. A number here was
+measured on a 2.x release, with its date where it can age; a tally that CI keeps is in the file named beside it.
 
 ## Correct: the validation suite
 
 Every physics feature is checked against an analytic result, or an independent code where there
-isn't one: test/, 1,226 tests (a full run on 3 December, at bdc6032: 1,222 pass, none fail, 3
-skipped, 1 todo, 15 minutes), each a worked device with its closed form. They include Shockley's
+isn't one: test/, some 2,500 tests, about 15 minutes, each a worked device with its closed form. They include Shockley's
 diode and Sah–Noyce–Shockley's depletion recombination, Haynes and Shockley's drifting packet,
 collection under Beer–Lambert light, Gouy–Chapman–Stern double layers, Donnan and
 Teorell–Meyer–Sievers partitions, Goldman–Hodgkin–Katz and Mullins–Noda, Hodgkin and Huxley's
@@ -143,13 +141,8 @@ What's been measured:
   stress's families and a closed autocatalytic film, under jumps, ramps, sines, staircases, held
   currents, chains of calls, regrids, series resistances, ports and `rtol` from 1e-8 to 1e-3, each
   judged against two tighter references whose steps are capped (so that they can disagree), against
-  twin starts a rounding apart, and, at rest, against the start itself, an exact answer. At its CI
-  size (20 cases a family and six seeds, at bdc6032, 243 s): of 166 cases, 139 kept, 6 said (a
-  warning names what is past the promise), none breached, 21 not judged (20 refused by advance, one
-  without a reference). The worst kept: a potential at 1.80× its scale, a current at 1.32×. A long
-  run (150 a family) earlier that day found one silent breach, a start from a solve's state read
-  within a few dielectric times at `rtol` under 1e-5, off by rounding up to 90×; it is fixed
-  (40c8e9f), and is now one of the fuzzer's seeds.
+  twin starts a rounding apart, and, at rest, against the start itself, an exact answer. None breaches its promise
+  without saying so; about one in eleven is refused (bench/promise.json has each case's verdict).
 - **A fuzzer of the carry**, `npm run carry` (bench/carry.js), in CI: what an edit or a regrid leaves has no
   answer to look up, so the same device and edit are said another way and have to give the same state: lists in
   another order, a bath or its links, carriers under other names, two halves of an edit, there and back, two edits in either order,
@@ -162,8 +155,8 @@ What's been measured:
   slices, through clones, edits, a Worker and `live()`, all of which must stop at one moment or end in one state.
 - **Whether a slider goes on**, `npm run goes-on` (bench/goes-on.js), in CI: the fuzzer above judges what a carry makes, this that
   there is one. The examples' devices on these pages and the stress families', at rest, at held currents and behind resistances, each with a tenth
-  more length, half as much D again, a capacitance, a rate, a μ°: does the state carry, and does the next nanosecond run from it? All
-  2872 cases do, from every state the device's own steps go on from, a stall that a start 1e-14 RT away doesn't have counted as luck (a drop that corrodes for ever has a steady state, at 10¹² mol/m³ of Fe²⁺, that nothing steps from). `--against path` sets two versions
+  more length, half as much D again, a capacitance, a rate, a μ°: does the state carry, and does the next nanosecond run from it? About 99
+  in 100 do; bench/goes-on.json lists those that don't, and CI fails on a new one. `--against path` sets two versions
   side by side: who goes where the other doesn't, and how far apart the voltages and currents are where both go.
 - **Where it doesn't hold.** On a limit cycle the phase error grows with time (the Brusselator's
   cycle ran fast by 8e-5 of t at the default `rtol`; the state's carried error says so,
@@ -247,8 +240,7 @@ No warning fell on a reading that was right.
 
 The validation suite shows driftlet is right where it converges. Whether it converges, on devices
 nobody tuned it for, is what `npm run stress` (bench/stress.js) tests. It builds random but
-plausible devices in six families, case k the same draws as 1.26.0's stress case k, so the two
-compare case by case:
+plausible devices in six families:
 
 | Family | What's drawn |
 |---|---|
@@ -274,47 +266,16 @@ impedance passive (to 1e-3 of
 the biased state (below). Each case is seeded from its family and index, so any failure reruns
 alone (`npm run stress -- semi 4`).
 
-At CI's 40 cases a family (bench/stress.json, saved on 6 December on Node 24 and checked on Node
-22; the run takes about 4 minutes on two workers), 2,628 of 2,662 scenarios pass:
+At CI's 40 cases a family about 99 scenarios in 100 pass. bench/stress.json has the tally by family and scenario, and the words
+of each failure; CI fails on one it doesn't list. Every failure is a refusal that says why, or a grid too coarse:
 
-| Family | Cold at 0 V | Cold at bias | Grid (1%) | Species reversed | Warm sweep | Behind R | Open circuit, current or back contact | Transient | Impedance | Drivers agree |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Semiconductor stacks | 40/40 | 40/40 | 37/40 | 40/40 | 40/40 | 120/120 | 11/11 | 40/40 | 29/29 | 80/80 |
-| MOS capacitors | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 120/120 | 40/40 | 40/40 | 40/40 | 80/80 |
-| Electrolyte cells | 40/40 | 40/40 | 39/40 | 40/40 | 40/40 | 128/128 | 8/8 | 40/40 | 30/30 | 88/88 |
-| Electrodes | 37/37 | 37/37 | 24/37 | 37/37 | 37/37 | 118/118 | 36/47 | 37/37 | 37/37 | 104/104 |
-| Reacting solutions | 40/40 | 40/40 | 40/40 | 40/40 | 40/40 | 99/105 | 15/15 | 40/40 |  | 120/120 |
-| Liquid junctions | 40/40 |  |  |  |  |  |  | 40/40 |  | 80/80 |
+- **The grid check**, three in four of them: on a grid twice as fine, a current or a charge moves by more than 1%. The result was right for
+  its grid, and its grid too coarse; `check(r)` is how you find that.
+- **Electrodes past a limiting current**, on the sweep that finds how much current to drive: a face's diffuse layer has
+  lost its salt, and the refusal says so.
+- **Newton stalls**, in a reacting solution or a graded cell behind a resistance.
 
-(A case whose open circuit fails goes no further, so a family can count under 40; impedance only
-where there's an equilibrium to linearise about; no resistance where the far end is sealed, the
-left then the only terminal anything passes. 151 of the passes are unsure, a check with nothing to
-decide: a mode the terminal can't see, a grid change under its floor.) Every failure is a refusal
-that says why, or the grid check finding a result off by more than 1%:
-
-- **17 grid checks**: on a grid twice as fine, a current or a charge moves by 1–32% (3 stacks, 1
-  cell, 13 electrodes). The result was right for its grid, and its grid too coarse; `check(r)` is
-  how you find that.
-- **8 electrode devices** are refused on the sweep to ±1 V that finds a current drive's limit: in 6
-  a face's analytic diffuse layer needs an edge cell wider than its exclusion at the state reached
-  (driftlet states that mesh condition and refuses a grid that breaks it rather than answer on it,
-  since below it the lumped layer isn't passive; the refusal names the face, the width it has and the width it needs), in 2 the layer
-  reaches across the bulk left at a depleted edge.
-- **3 open circuits**: a Newton stall in three electrode devices.
-- **6 loads to 0 V behind a resistance**, of a reacting solution's K⁺ electrode whose open circuit
-  is near −4.5 V and through which no steady current can pass (its K⁺ blocked inside, or its
-  inventory sealed): at a steady state nothing drops across R, so its V is the source's, 4.5 V from
-  where it rests, and the refusal says so. Held there, the ideal-solution steady state puts K⁺Cl⁻
-  in the region behind the block near 1e39 mol/m³ ($`e^{\Delta V/2V_T}`$ of its open circuit's), which the
-  held device refuses too, or answers with `statistics.concentrated` (its current reading 0, as it is
-  at any steady state of a terminal no steady current can pass). The 9 loads that pass current
-  solve, at the current the resistor allows.
-
-(Electrode 13 behind 1e3 times its resistance passes 1e-10 A/m², the current the device held at the
-same voltage passes, to 2e-11; its ledgers, below the solve's own tolerance on their rows, are a
-flow too small for `check(r)` to judge, which says so.)
-
-Those six are 1.x's, and name few of the laws a definition can. Eight more draw the rest, as a page
+Those six name few of the laws a definition can. Eight more draw the rest, as a page
 would have them, flat or as a wire, a ball or a tapering film (bench/families.js, `wider`):
 
 | Family | What's drawn |
@@ -340,14 +301,10 @@ finite change at random points over the range a definition allows, its stiff end
 its formula in 240-bit arithmetic (bench/laws.js; a few hundred points a law in the suite). `npm run
 covers -- --gaps` lists the laws and the definition's fields that no random device draws.
 
-The stress test hasn't been run at 500 cases a family, the size 1.26.0's ran (16,379 of 16,381
-passing there). Its CI runs `npm run stress -- --check`: any scenario failing that passes in the summary
-fails the build.
-
 ## Consistent: the laws and the drivers
 
-**The laws.** 2.0 differentiates every law by dual numbers, so a Jacobian entry is the law's own
-derivative rather than a hand-written one. src/probe.js holds each compiled model to what its
+**The laws.** Each law's slopes are written by hand, and dual numbers check them (a Maxwell–Stefan mixture's are
+duals themselves). src/probe.js holds each compiled model to what its
 physics requires, at random admissible states: each law's slopes against its duals and against
 central differences, and the assembled $`J \cdot v`$ against central differences of the residual;
 the second law per kind (every dissipative channel's rate the sign of its affinity, coupled
@@ -361,8 +318,7 @@ record broken on purpose.
 state: the DC admittance from `impedance` against fresh solves and against `branch`'s slope; the
 leading mode's rate from `stability` against `advance` carrying a kick along it, projected with
 the mode's left vector; and the conserved amounts held along `branch` and `advance`. It runs on
-the suite's devices (test/consistency.test.js) and, in stress, at every biased state: 552 of 552
-scenarios agree.
+the suite's devices (test/consistency.test.js) and, in stress, at every biased state, and all agree.
 
 ## Measured cost: bench
 
@@ -371,31 +327,20 @@ solves, adaptive and fixed-step `advance`, `impedance`, `stability` and `branch`
 their deterministic counters (factorizations, Newton iterations, steps) with bench/baseline.json.
 A counter more than 2% worse fails; one that improves is re-saved in the same commit as the change.
 
-1.26.0 had three more instruments that 2.x hasn't rebuilt: a law sweep (transients against steady
-solves on ~1,000 devices, for each conservation law's amount), a mutation run over its law modules,
-and a corpus of once-hard cases. They ran against 1.26.0's solver, and their findings are its own.
-
 ## Known limits
-
-These are measured on 2.0, each with how.
 
 - **A grid too coarse for an analytic diffuse layer is refused.** The edge cell beside a face's
   layer must be wider than the layer's exclusion, about λ_D(1 − sech(zs/2)) at a drop s in thermal
-  units; at 10 mM and 135 mV a 5 nm edge cell is refused. In stress it refuses 6 of 37 electrode
-  devices on the way to a current drive's limit. The message names the face and the width needed: give the region a larger
+  units; at 10 mM and 135 mV a 5 nm edge cell is refused. The message names the face and the width needed: give the region a larger
   `hmin` there.
 - **A grid too coarse elsewhere** gives a result right for its grid. A resolved double layer on
   cells wider than its 1% law is warned (`grid.debye`), a pn junction on 100 nm cells too (its
   current 2–4% off: test/grid-layers.test.js), and so is a varying flux drifting through cells longer
   than kT/(qE) (`grid.drift`: a hole packet in silicon spreading at 3.87 times its D on cells of 7.7 kT,
-  test/drift-grid.test.js); `check(r)`'s grid item measures the rest. 14 of
-  stress's 197 grid checks move by more than 1%.
-- **A cold solve can stall where a warm start converges.** In stress, 3 of 44 open circuits fail
-  cold, by a Newton stall. What to try: a warm start from an easier device
-  (solve it, `dev.edit` the change, `carry` the state). (The squid membrane of [against
-  experiment](experiments.md#the-resting-potential-of-the-squid-axon) read by Cl⁻ stalled where
-  read by φ it converged, its face's planes started at 0 against a bulk at −57.5 RT; the cold start
-  now places them at their bulk's φ̂, and both spellings reach one state.)
+  test/drift-grid.test.js); `check(r)`'s grid item measures the rest: about one in eight of
+  stress's devices moves by more than 1% on a grid twice as fine.
+- **A cold solve can stall where a warm start converges.** What to try: a warm start from an easier device
+  (solve it, `dev.edit` the change, `carry` the state).
 - **A MOS gate step of volts can be refused under the promise.** stress's MOS 17 (Ge, on 35 nodes,
   stepped from +0.98 to −2.57 V) is refused at the default `rtol`, "their currents have no error
   estimate (the solve for left's Ramo weight (how its current reads the state): stalled)", on 71 nodes too; at
@@ -418,10 +363,7 @@ These are measured on 2.0, each with how.
   (`solve.frozen`); a transient state past its promise warns
   (`advance.state-error`); `stability` answers `undecided` where it can't decide (beside a fold, or where a device
   isn't shown to settle even with its terminals held); each impedance
-  point carries its own `ok` and `roundoff`. In stress at CI's size, every result reported ok
-  passed `check(r)`'s second law and the invariants above, and all but one its ledgers (an
-  electrode behind a resistance, closing to 1.1e-4 of a 1e-10 A/m² current, its answer the held
-  device's); the 17 grid checks are the other failures among them.
+  point carries its own `ok` and `roundoff`.
 - What driftlet doesn't model at all (more than one dimension, cross-diffusion, heat, optics,
   field-dependent mobility, impact ionisation, tunnelling, ballistic transport) is in the
   [README](../README.md#what-it-doesnt-do), and open numerical work in the [roadmap](../ROADMAP.md).
