@@ -184,7 +184,7 @@ const SAYS = {
     if (f.cause?.behind) return { code: 'impedance.not-found', reason: `driftlet couldn't work out the impedance at ${at} with '${f.cause.behind}' behind a resistance.`, fix: `Hold its voltage instead, from: dev.solve({ from: r, V: { ${key(f.cause.behind)}: r.terminals${/^[A-Za-z_$][\w$]*$/.test(f.cause.behind) ? `.${f.cause.behind}` : `['${f.cause.behind}']`}.V }, R: { ${key(f.cause.behind)}: 0 } }), and add the resistance to Z.` };
     const which = f.failed === 1 ? at : `${f.failed} of the ${f.of} frequencies, the first ${at}`;
     const why = f.cause === 'slow' ? ', too slow for its arithmetic' : f.cause === 'still' ? ", where the voltage doesn't move at all" : '';
-    return { code: 'impedance.not-found', reason: `driftlet couldn't work out the impedance at ${which}${why}.`, fix: `${f.failed < f.of ? `Leave such a frequency out of f${f.cause === 'slow' ? ' (f: 0 gives the steady limit)' : ''}` : 'Try a finer grid, dev.regrid({ … })'}.` };
+    return { code: 'impedance.not-found', reason: `driftlet couldn't work out the impedance at ${which}${why}.`, fix: `${f.failed < f.of ? `Leave such a frequency out of f${f.cause === 'slow' ? ' (f: 0 gives the steady limit)' : ''}` : f.cause === 'slow' ? 'Use higher frequencies, or f: 0 for the steady limit' : f.cause === 'still' ? 'Use other frequencies' : 'Try a finer grid, dev.regrid({ … })'}.` };
   },
   undecided(f, c) {
     const modes = c.raw.modes ?? [], n = modes.length, grows = modes.some((m) => (m.lambda?.re ?? m.re) > 10 * m.error);

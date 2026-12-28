@@ -542,8 +542,8 @@ one that went on to converge was 28).
 
 ### Reaching it
 
-`solve()` tries these in turn, each only where the last found nothing (`policyOf` in src/steady.js has the exact
-order; [internals](internals.md#steady-solve) has the reasons):
+Unless an amount is fed for ever, so that there is no steady state to find, `solve()` tries these in turn, each only
+where the last found nothing (`policyOf` in src/steady.js has the exact order; [internals](internals.md#steady-solve) has the reasons):
 
 1. **Newton from the state given**, where there is one.
 2. **The cold start** (src/start.js): a first state from the facts alone. Held levels spread along each stretch between
@@ -557,13 +557,13 @@ order; [internals](internals.md#steady-solve) has the reasons):
 4. **A march in the voltage** of a terminal held at a current or behind a resistance, until its current crosses the one
    asked. It reaches a junction that passes next to nothing at rest (a silicon diode at 150 K, $`J_s \sim 10^{-27}`$ A/m²).
    At a held current of 0 where the rest is an equilibrium, the rest is the answer. Past the fold where a ramp in
-   the current stalls (a switch), it lands on the leg a source would jump to.
+   the current stalls (a switch), it lands on the leg a source would jump to. (Where no ramp had stalled, this comes after 6.)
 5. **The same again on island rows** (above), where a factor was near singular.
 6. **The light ramped up** from $`10^{-30}`$ of its rate, then **the faces' zero-charge offsets** from zero: both end on the device's own numbers.
 7. **The last retries**, each within a share of work, so that a setting with no answer is told in time: a walk to the
-   drive asked from the state given, or from the open circuit; Newton's steps **taken in densities**, where a level has
-   an exponential to climb; a cell solved **from its other end**; a terminal no steady current can pass held at its source's voltage.
-   Where the device has several steady states, the walk's is the one its open circuit leads to as the supply is turned up.
+   drive asked from the state given; Newton's steps **taken in densities**, where a level has an exponential to climb; a
+   cell solved **from its other end**; a walk from the open circuit, which of several steady states finds the one that leads
+   to as the supply is turned up. A terminal no steady current can pass is held at its source's voltage instead of all these.
 
 `diagnostics` says which of the later ones found it: `ramp`, `march`, `equilibrium`, `light`, `homotopy`, `walk`, `densities`, `otherEnd`, `atSource`.
 

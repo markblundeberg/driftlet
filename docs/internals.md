@@ -1895,8 +1895,8 @@ kilovolts with every total exact. At kept levels they screen each other.
 its fixed charge and its ions with it. **Rejected: keeping a film's ions as they were:** the added
 background is a net charge that the carriers hide, and the current is wrong with every book
 balanced.
-- `restock` puts the old amounts in the new lengths. Each total still what c0 made it changes by
-  what c0 makes of the new device (`writtenTotals`), whatever the path. Whether it still is c0's is
+- `restock` puts the old amounts in the new lengths. A total that is still what c0 made it
+  becomes what c0 makes of the new device (`writtenTotals`), whatever the path. Whether it still is c0's is
   asked once and kept with the state (`state.recipe`). **Rejected: asking again after each edit:**
   in another section or on other nodes the same amounts look like neither.
 - What c0 makes is its integral (`madeOf`). **Rejected: its sample on the nodes:** ten cells can

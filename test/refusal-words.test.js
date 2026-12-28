@@ -188,3 +188,9 @@ test('where only the solver failed, no cause is named', () => {
     assert.match(r.reason, /^driftlet couldn't/);
   }
 });
+
+test('impedance.not-found where every frequency was too slow: the way out it gives is one', () => {
+  const dev = diode(), from = ok(dev.solve()), r = dev.impedance({ from, f: [1e-310, 1e-309] });
+  assert.ok(!r.ok && /too slow for its arithmetic/.test(r.reason) && r.fix === 'Use higher frequencies, or f: 0 for the steady limit.', `${r.reason} ${r.fix}`); // (a finer grid only makes it slower)
+  assert.ok(dev.impedance({ from, f: [1e-3] }).ok && dev.impedance({ from, f: [0] }).ok);
+});

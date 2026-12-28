@@ -30,7 +30,8 @@ Notes:
   terminal held at a voltage where every other holds a current is refused (its Y is zero by
   Kirchhoff): measure at a driven one.
 - **A refused frequency refuses the call**: `ok` is false, `reason` says how many were refused, and
-  `detail` why the first was.
+  `detail` why the first was. It is most often 0 Hz where a steady current would charge the device for
+  ever, a terminal behind a resistance, or a frequency too slow for the arithmetic.
 - **A terminal driven by a current is measured about the state its drive holds**:
   `dev.impedance({ from: dev.solve({ from, I: { right: 0 } }), f })` is the open-circuit
   impedance. Behind a resistance, `Y` is per volt of the source: the resistance is in series.
