@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daniell cell: a live electrochemical cell simulation · driftlet</title>
-<meta name="description" content="Zn | Zn²⁺ | separator | Cu²⁺ | Cu through a load: a KCl salt bridge or a porous pot simulated ion by ion, leaking, and copper plating onto the zinc.">
+<meta name="description" content="As a Daniell cell uses up its copper sulfate, what does its voltage do? Draw your guess, then run it: a salt bridge or a porous pot, simulated ion by ion.">
 <meta property="og:title" content="Daniell cell · driftlet">
-<meta property="og:description" content="Zn | Zn²⁺ | separator | Cu²⁺ | Cu through a load: a KCl salt bridge or a porous pot simulated ion by ion, leaking, and copper plating onto the zinc.">
+<meta property="og:description" content="As a Daniell cell uses up its copper sulfate, what does its voltage do? Draw your guess, then run it: a salt bridge or a porous pot, simulated ion by ion.">
 <meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/daniell.png">
 <meta property="og:image:width" content="1000">
 <meta property="og:image:height" content="640">
@@ -21,7 +21,51 @@
 <body>
 <main>
 <nav class="site"><a class="brand" href="./"><svg viewBox="0 0 84 74" aria-hidden="true"><path class="mark-rail" d="M4 18 C 34 18, 46 20, 58 34 S 72 54, 80 54" stroke-width="5" stroke-linecap="round"/><path class="mark-rail" d="M4 34 C 34 34, 46 36, 58 50 S 72 70, 80 70" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/><path class="mark-trail" d="M44.9 9.7 L38.9 6.1 M41.0 13.4 L32.8 8.5" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/><circle class="mark-dot" cx="52.2" cy="17.1" r="6.2"/></svg>driftlet</a><a href="./">all demos</a><a href="https://github.com/markblundeberg/driftlet">source on GitHub</a></nav>
-  <h1>A Daniell cell, discharged through a load</h1>
+  <h1>Run a battery flat: what does its voltage do?</h1>
+  <p>A Daniell cell: a zinc sheet in zinc sulfate and a copper one in copper sulfate, joined by a salt bridge.
+    Zinc dissolves, copper plates out, and the electrons go from one metal to the other through whatever you
+    connect, 100 Ω to start with. The dissolved copper is what runs out.</p>
+  <p class="question" id="question"><b>As the copper sulfate is used up, from full to empty, what does the voltage do?</b> Draw
+    it on the chart, from the dot, then connect the load.</p>
+  <canvas id="ask"></canvas>
+  <div class="controls below" id="controls">
+    <button id="run">connect the load</button>
+    <label>playback <select id="pace">
+      <option value="1">an hour a second</option>
+      <option value="10" selected>ten hours a second</option>
+      <option value="0">as fast as it solves</option>
+    </select></label>
+    <span class="readout" id="clock"></span>
+  </div>
+  <details class="why" id="why"><summary>What happened, and why (it opens when the run ends)</summary>
+    <p id="what"></p>
+    <p><b>Why it holds.</b> The voltage is the energy each unit of charge brings, and that hardly depends on how
+      much copper is left: it goes as the logarithm of the concentration. Each halving costs
+      (RT/2F) ln 2, 9 mV out of 1,100, whether it's from 100 mM to 50 or from 2 to 1. <span id="sag"></span></p>
+    <p><b>Why it ends so suddenly.</b> Down to the last hundredth of the copper, the logarithm has cost only 59 mV.
+      But every bit of the current needs copper ions arriving at the metal, and in the end there are too few
+      left to keep up. So this cell's voltage makes a poor fuel gauge.</p>
+    <p><b>Where the rest of the 1.10 V is.</b> <span id="rest"></span></p>
+    <p id="lost"></p>
+    <p><button id="next">next: Daniell's own pot, for ten days</button> or change the cell yourself, below, and guess again.</p>
+  </details>
+  <h2>Change the cell, and look inside</h2>
+  <div class="controls below" id="sliders">
+    <label>separator <select id="sep">
+      <option value="bridge" selected>3 M KCl salt bridge</option>
+      <option value="pot">porous pot</option>
+    </select></label>
+    <label>load R <input id="R" type="range" min="1" max="3" step="0.25" value="2"><output id="Rout"></output></label>
+    <span class="readout" id="status"></span>
+  </div>
+  <div class="grid">
+    <div class="levels wide" id="levels"></div>
+    <div class="levels wide" id="conc"></div>
+    <div class="levels wide" id="ions"></div>
+    <canvas id="vt" class="wide"></canvas>
+    <div class="readout wide" id="ledger"></div>
+  </div>
+  <h2>About this simulation</h2>
   <figure class="sketch">
     <svg viewBox="0 0 340 214" role="img" aria-label="A Daniell cell: a zinc rod in zinc sulfate and a copper rod in copper sulfate, joined by a salt bridge (or, chosen instead, the zinc in a porous pot standing in the copper sulfate), the two metals wired through a load; a red line runs from the zinc through the solutions and the separator to the copper.">
       <path class="k-ink" d="M150 20 l4 -6 l6 12 l6 -12 l6 12 l6 -12 l4 6 H284 V58"/><text x="170" y="40" text-anchor="middle" class="k-small">load</text>
@@ -51,30 +95,6 @@
     </svg>
     <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
   </figure>
-  <p>Zn | ZnSO₄ | salt bridge | CuSO₄ | Cu, with every ion simulated, the bridge's included: the voltage across the load, the electrode levels that set it, the salt leaking out of the bridge, and where the voltage goes. The voltage holds, easing down a little, until the copper runs out. Choose Daniell's own porous pot instead: it conducts better than the bridge, but lets copper through. (More about the model, and what to look for, below.)</p>
-  <div class="controls" id="controls">
-    <label>separator <select id="sep">
-      <option value="bridge" selected>3 M KCl salt bridge</option>
-      <option value="pot">porous pot</option>
-    </select></label>
-    <label>load R <input id="R" type="range" min="1" max="3" step="0.25" value="2"><output id="Rout"></output></label>
-    <label>playback <select id="pace">
-      <option value="1">an hour a second</option>
-      <option value="10" selected>ten hours a second</option>
-      <option value="0">as fast as it solves</option>
-    </select></label>
-    <button id="run">restart</button>
-    <span class="readout" id="status"></span>
-  </div>
-  <div class="grid">
-    <canvas id="vt"></canvas>
-    <canvas id="vq"></canvas>
-    <div class="levels wide" id="levels"></div>
-    <div class="levels wide" id="conc"></div>
-    <div class="levels wide" id="ions"></div>
-    <div class="readout wide" id="ledger"></div>
-  </div>
-  <h2>About this simulation</h2>
   <p>Each beaker holds 52 mL of 0.1 M ZnSO₄ or CuSO₄, stirred, its sheet of metal (25 cm²) 4 cm from the separator. The bridge is 10 cm of unstirred 3 M KCl in a tube of 1 cm² bore. The model is 1D: its cross-section narrows from the metal to the bore, as the current does (with the pot it's even, at the same volume). Every ion is present everywhere, if only as a 1 µM trace, so each can cross every junction; Cu²⁺ in the zinc's solution starts negligible and grows only as copper seeps across. Each end of the bridge starts as a thin zone where the two solutions are pre-mixed, as at a frit.</p>
   <p>The first diagram is the electrons' view, in volts against the standard hydrogen electrode. Each metal's Fermi level is the voltage of its
     electrons. Each couple (Zn²⁺/Zn, Cu²⁺/Cu) has a redox level: the electron voltage at which the local
@@ -102,7 +122,7 @@
     so the copper is used up long before any of it reaches the zinc. (The <a
     href="junction.html">liquid-junction demo</a> takes junctions on their own: Henderson's formula against
     Planck's and a junction growing from contact, and what a charged frit does.)</p>
-  <p>Daniell's own separator was an unglazed earthenware pot: a porous wall that passes every ion, only slowly (here 5 mm of pores, where ions diffuse ten times slower than in free solution). It's short and wide, so it takes less of the voltage, there's no KCl to leak, and the junction between the two sulfate solutions is tiny. But copper sulfate seeps through, and Cu²⁺ that reaches the zinc plates straight onto it, a short circuit inside the cell that wastes its charge. The status line counts it (as the copper that's gone without passing through the load), and the slower the discharge, the bigger its share: none at 100 Ω, 7% at 1 kΩ, over ten days.</p>
+  <p>Daniell's own separator was an unglazed earthenware pot: a porous wall that passes every ion, only slowly (here 5 mm of pores, where ions diffuse ten times slower than in free solution). It's short and wide, so it conducts better than the bridge, there's no KCl to leak, and the junction between the two sulfate solutions is tiny. But copper sulfate seeps through, and Cu²⁺ that reaches the zinc plates straight onto it, a short circuit inside the cell that wastes its charge. The status line counts it (as the copper that's gone without passing through the load). The slower the discharge, the bigger its share: none at 100 Ω, 7% at 1 kΩ, over ten days.</p>
   <h2>What the model leaves out</h2>
   <p>At these concentrations, divalent metal ions and sulfate associate into ion pairs, reducing
     the number of ions that carry current. The model gives each ion its infinite-dilution
@@ -118,6 +138,7 @@ import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
 import { ohmic, half, level, aqueous, metal, IONS } from '../src/kit.js';
 import { compileInWorker } from '../src/worker.js';
 import { chart, colors } from './plot.js';
+import { guess } from './guess.js';
 import { levels, profiles, showCode, fromQuery, pauser, jumpTo, sliceNotation, offThread, latest } from './common.js';
 
 const T = 298.15;
@@ -228,28 +249,50 @@ const begin = (dev) => dev.advance({ by: 1e-6, step: 1e-6, method: 'be', V: { ri
 const times = [...[1, 10, 60, 180], ...Array.from({ length: 5760 }, (_, k) => 600 * (k + 1))];
 const discharge = (dev, from, t, R, budgetMs) =>
   dev.advance({ from, to: t, V: { right: zincV }, R: { right: R }, promise: false, rtol: from.time < 60 ? 1e-2 : 1e-3, budgetMs, record: { times: times.filter((tk) => tk > from.time && tk <= t) } });
+// What the cell's own insides take of the voltage at a load, as a resistance: V = emf0 R/(R + inside), Ω.
+const inside = (V, R) => R * (emf0 / V - 1);
+// A curve's value at x, between its points (NaN past its end).
+const along = (xs, ys, x) => {
+  const k = xs.findIndex((v) => v >= x);
+  return k < 0 ? NaN : k === 0 ? ys[0] : ys[k - 1] + ((ys[k] - ys[k - 1]) * (x - xs[k - 1])) / (xs[k] - xs[k - 1]);
+};
 
 // (All above runs without a page: test/demos-cells.test.js checks the numbers the page gives.)
 
-const sep = document.getElementById('sep');
+const by = (id) => document.getElementById(id);
+const sep = by('sep');
 fromQuery(sep);
-const Rslider = document.getElementById('R'), pace = document.getElementById('pace');
+const Rslider = by('R'), pace = by('pace');
 fromQuery(Rslider);
 fromQuery(pace);
 const R = () => 10 ** +Rslider.value; // Ω
-const show = () => (document.getElementById('Rout').textContent = `${+R().toPrecision(2)} Ω`);
+const show = () => (by('Rout').textContent = `${+R().toPrecision(2)} Ω`);
 Rslider.addEventListener('input', show);
 show();
 
 // (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
 function noAnswer(e) {
-  document.getElementById('status').textContent = `no answer at this state: ${e.message}`;
+  by('status').textContent = by('clock').textContent = `no answer at this state: ${e.message}`;
   console.error(e);
   more = false;
   running = false;
 }
 
+// The reader's guess, drawn on the chart the run will be drawn on, against the charge delivered (a
+// percentage of what all the copper would give); and the last run, kept in grey.
+const X = [0, 105], Y = [0, 1.2];
+const mine = guess(by('ask'), { xlim: X, ylim: Y, onchange: () => drawAsk() });
+let before = null, asked = false; // the run before this one; whether the first question has been put
+const share = (r) => r.q.map((q) => (100 * q) / r.full);
+function drawAsk() {
+  const series = before ? [{ x: share(before), y: before.V, color: 'var(--muted)', width: 1.5, label: 'the last cell' }] : [];
+  if (Number.isFinite(mine.at(0))) series.push(mine.series());
+  if (!mine.asking) series.push({ x: share(run), y: run.V, color: colors[2], width: 2.5, label: 'across the load' });
+  mine.over(chart(by('ask'), { xlabel: 'copper’s charge delivered (% of all there is)', ylabel: 'voltage across the load (V)', xlim: [-2, X[1]], ylim: Y, series }));
+}
+
 let dev, state, run, running = false;
+// The cell as it stands, its load on for a second, waiting for the guess: start(); then the run: go().
 // The cell solves in a Web Worker (driftlet/worker's compileInWorker: the same device, its verbs
 // promises), so the page stays responsive: a start compiles it in a Worker of its own (the last
 // one's closed when it's in), and each frame's discharge runs there, drawing when it's back. A start
@@ -259,23 +302,44 @@ async function start() {
   const def = cell(sep.value);
   for (const g of document.querySelectorAll('.sketch [data-sep]')) g.style.display = g.dataset.sep === sep.value ? '' : 'none';
   const names = Object.fromEntries(def.regions.filter((r) => r.name.startsWith('frit')).map((r) => [r.name, sep.value === 'pot' ? 'premixed' : 'frit']));
-  document.getElementById('slice').textContent = sliceNotation(def, { anolyte: 'ZnSO₄', catholyte: 'CuSO₄', ...names });
+  by('slice').textContent = sliceNotation(def, { anolyte: 'ZnSO₄', catholyte: 'CuSO₄', ...names });
   try {
     const next = await (offThread ? compileInWorker : compile)(def), first = await begin(next), old = dev;
     [dev, state] = [next, first];
     old?.close?.();
-    run = { t0: state.time, t: [], V: [], I: [], q: [], passed: 0, energy: 0, plated: 0, kind: sep.value, copper: copperLeft(state, sep.value), R: R(), stop: jumpTo() || Infinity };
+    if (run?.t.length > 30) before = run;
+    const copper = copperLeft(state, sep.value);
+    run = { t: [], V: [], I: [], q: [], passed: 0, energy: 0, plated: 0, kind: sep.value, copper, full: 2 * FARADAY * copper, R: R(), stop: jumpTo() || Infinity };
+    state = record(await discharge(dev, state, 1, run.R));
+    const drew = mine.asking && mine.drawn;
+    mine.ask(run.V[0]);
+    if (!asked) mine.given();
+    asked = true;
+    more = false;
+    by('run').textContent = 'connect the load';
+    by('clock').textContent = drew ? 'the cell changed: draw again, from the new dot' : '';
+    by('why').open = false;
+    draw(state);
+    if (run.stop === Infinity) return;
     // ?t=… runs ahead to that time (for sharing a state, or a screenshot).
-    if (run.stop < Infinity) state = record(await discharge(dev, state, run.stop, run.R, 60000));
+    mine.close();
+    state = record(await discharge(dev, state, run.stop, run.R, 60000));
   } catch (e) {
     return noAnswer(e);
   }
+  go();
+}
+function go() {
+  mine.close();
+  by('run').textContent = 'start again';
   lastFrame = undefined;
   more = true;
-  if (!running) requestAnimationFrame(frame);
-  running = true;
+  if (!running && !pause.paused) {
+    running = true;
+    requestAnimationFrame(frame);
+  }
 }
-const restart = latest(start, { stale: ['vt', 'vq', 'levels', 'conc', 'ions'].map((id) => document.getElementById(id)), say: noAnswer });
+const restart = latest(() => ((more = false), start()), { stale: ['vt', 'levels', 'conc', 'ions'].map((id) => by(id)), say: noAnswer });
 function record(sol) {
   const { t, terminals, total } = sol.trace, q0 = run.passed;
   const rows = t.map((tk, k) => [tk, terminals.right.V[k] - terminals.left.V[k], -terminals.right.current[k], q0 - terminals.right.passed[k]]); // across the load, through it, and delivered
@@ -299,28 +363,29 @@ function frame(now = performance.now()) {
   stepping ??= step(now).catch(noAnswer).finally(() => (stepping = null));
 }
 async function step(now) {
+  if (!more) return void (running = false);
   const wall = lastFrame === undefined ? 1 / 60 : Math.min(0.1, (now - lastFrame) / 1000); // (a first frame moves too)
   lastFrame = now;
-  const hoursPerSecond = +pace.value, t = state.time, mine = dev;
+  const hoursPerSecond = +pace.value, t = state.time, on = dev;
   const target = run.stop < Infinity ? t : hoursPerSecond > 0 ? t + wall * hoursPerSecond * 3600 : t + 86400;
   if (target > t) {
     let sol;
     try {
-      sol = await discharge(mine, state, target, run.R, 12);
+      sol = await discharge(on, state, target, run.R, 12);
     } catch (e) {
-      if (dev === mine) throw e; // (else a cell a start replaced, its Worker closed under it: on with the new one)
+      if (dev === on) throw e; // (else a cell a start replaced, its Worker closed under it: on with the new one)
     }
-    if (dev !== mine) return void (more && !pause.paused ? requestAnimationFrame(frame) : (running = false));
+    if (dev !== on) return void (more && !pause.paused ? requestAnimationFrame(frame) : (running = false));
     state = record(sol);
   }
-  const flat = run.passed + run.plated > 0.999 * capacity || (run.t.length > 1 && run.V.at(-1) < 1e-3);
+  const flat = run.V.at(-1) < 0.02 * run.V[0];
   draw(state, flat);
   more = run.stop === Infinity && !flat;
   if (more && !pause.paused) requestAnimationFrame(frame);
   else running = false;
 }
 let more = true;
-const pause = pauser(document.getElementById('controls'), () => {
+const pause = pauser(by('controls'), () => {
   if (running || !more) return;
   lastFrame = undefined;
   running = true;
@@ -329,27 +394,23 @@ const pause = pauser(document.getElementById('controls'), () => {
 
 function draw(sol, flat) {
   const L = ledger(sol), hours = sol.time / 3600;
-  document.getElementById('status').textContent =
+  by('status').textContent =
     `${hours.toFixed(1)} h · I = ${(-1e3 * sol.terminals.right.current).toFixed(2)} mA · delivered ${run.passed.toFixed(0)} C, ${run.energy.toFixed(0)} J · ` +
-    `plated onto the zinc ${run.plated.toFixed(0)} C of ${capacity.toFixed(0)}` + (flat ? ' · flat' : '');
+    `plated onto the zinc ${run.plated.toFixed(0)} C of ${run.full.toFixed(0)}` + (flat ? ' · flat' : '');
+  if (!mine.asking) by('clock').textContent = `${hours.toFixed(1)} h, ${((100 * run.passed) / run.full).toFixed(0)}% delivered: ${L.V.toFixed(3)} V`;
+  drawAsk();
+  if (flat && !run.over) tell();
   const tMax = Math.max(1, 1.1 * hours);
-  chart(document.getElementById('vt'), {
+  chart(by('vt'), {
     xlabel: 'time (h)', ylabel: 'cell voltage (V)', xlim: [0, tMax], ylim: [0, 1.2],
     series: [
       { x: [0, tMax], y: [emf0, emf0], color: colors[0], dash: [6, 4], width: 1.2, label: 'open circuit' },
       { x: run.t.map((t) => t / 3600), y: run.V, color: colors[2], label: 'across the load' },
     ],
   });
-  chart(document.getElementById('vq'), {
-    xlabel: 'charge delivered (C)', ylabel: 'cell voltage (V)', xlim: [0, 1.05 * capacity], ylim: [0, 1.2],
-    series: [
-      { x: [capacity, capacity], y: [0, 1.2], color: colors[0], dash: [6, 4], width: 1.2, label: 'all the Cu²⁺' },
-      { x: run.q, y: run.V, color: colors[2], label: 'discharge curve' },
-    ],
-  });
   // Electronic levels, on the SHE scale: the Fermi levels, each couple's redox level and standard
   // level, and the SHE's standard level, which with table μ° (μ°_H⁺ = 0, μ_H₂ = 0) is φ itself.
-  levels(document.getElementById('levels'), sol, {
+  levels(by('levels'), sol, {
     title: `electronic levels: cell voltage ${L.V.toFixed(3)} V`,
     species: ['e-'],
     phi: true,
@@ -363,13 +424,13 @@ function draw(sol, flat) {
     range: [-1.3, 0.5],
     ylabel: 'electron voltage (V; SHE dotted)',
   });
-  profiles(document.getElementById('conc'), sol, {
+  profiles(by('conc'), sol, {
     species: ['K+', 'Cl-', 'Zn2+', 'Cu2+', 'SO42-'],
     title: sep.value === 'pot' ? 'concentrations: copper seeping through the wall' : 'concentrations: the bridge leaking', ylabel: 'concentration (M)', scale: 1e-3, log: true, range: [-6, 1],
   });
   // The ions' view: each one's species voltage V_i (thick) and standard level V°_i (thin),
   // with the metals' electrons. The ions sit volts apart, so each is drawn with a display offset (⌇).
-  levels(document.getElementById('ions'), sol, {
+  levels(by('ions'), sol, {
     title: 'species voltages and standard levels, ion by ion',
     species: ['e-', 'Zn2+', 'Cu2+', 'K+', 'Cl-', 'SO42-'],
     shifts: { 'K+': 2.6, 'Cl-': -1.6, 'SO42-': -3.9 },
@@ -378,7 +439,7 @@ function draw(sol, flat) {
   });
   // Where the voltage goes: exact, as differences of levels at the two faces.
   const row = (name, v, strong) => `<tr${strong ? ' style="font-weight:600"' : ''}><td>${name}</td><td style="text-align:right;white-space:nowrap;padding-left:12px">${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(3)} V</td></tr>`;
-  document.getElementById('ledger').innerHTML =
+  by('ledger').innerHTML =
     `<table style="width:100%;max-width:460px">` +
     row('open-circuit voltage (the two couples, at the start)', emf0, true) +
     row('electrolyte: solutions, bridge and junctions, and concentration changes', L.couples - emf0) +
@@ -389,7 +450,34 @@ function draw(sol, flat) {
     the electrolyte's share is what's left between the two couples' levels there. How that share splits into
     ohmic drop, concentration and junction terms is a convention; the diagrams show where it happens.</p>`;
 }
-document.getElementById('run').addEventListener('click', restart);
+// The run over: what it did, in its own numbers, against the guess.
+function tell() {
+  run.over = true;
+  const x = share(run), V = (at) => along(x, run.V, at), volts = (v) => `${v.toFixed(3)} V`, start = run.V[0], yours = mine.at(50), lost = (100 * run.plated) / run.full;
+  const hours = run.t[run.V.findIndex((v) => v < 0.1 * start)] / 3600, days = (h) => (h < 72 ? `${h.toFixed(0)} hours` : `${(h / 24).toFixed(1)} days`);
+  by('what').textContent = `It started at ${volts(start)}. With half the copper's charge delivered it was still giving ${volts(V(50))}${Number.isFinite(yours) ? ` (you had ${volts(yours)})` : ''}, and with 90%, ${volts(V(90))}. Then, after ${days(hours)}, it was gone.`;
+  by('sag').textContent = run.kind === 'pot' ? 'The rest of the sag is resistance: the copper’s solution, thinning, conducts less well.' : 'The rest of the sag is resistance: the bridge leaks its salt into the beakers and conducts less well.';
+  by('rest').textContent = `That is what this cell gives with nothing connected. With a current running, the solutions and the ${run.kind === 'pot' ? 'pot' : 'bridge'} act as a resistance of their own, ${inside(start, run.R).toFixed(0)} Ω at the start, in series with the load’s ${+run.R.toPrecision(2)} Ω, and take ${volts(emf0 - start)} of it.`;
+  by('lost').innerHTML = lost > 0.5 ? `<b>Where ${lost.toFixed(0)}% of the copper went.</b> It seeped through the clay and plated straight onto the zinc: a short circuit inside the cell, whose charge never reached the load. The longer the cell takes, the more it loses.` : '';
+  by('next').disabled = run.kind === 'pot' && +Rslider.value === 3;
+  by('why').open = true;
+}
+
+// The question again: of Daniell's own cell at a light load, or of the reader's own.
+const QUESTIONS = {
+  pot: '<b>Daniell’s own cell had no salt bridge, only a pot of porous clay between the two solutions. With a light load, 1 kΩ, it runs for about ten days. What does the voltage do, and does all the copper’s charge get out?</b> Draw it, then connect the load.',
+  yours: '<b>The same question for the cell you’ve made: what does its voltage do as the copper is used up?</b> Draw it, then connect the load.',
+};
+by('next').addEventListener('click', () => {
+  sep.value = 'pot';
+  Rslider.value = 3;
+  show();
+  restart();
+  by('question').innerHTML = QUESTIONS.pot;
+  by('question').scrollIntoView({ block: 'start', behavior: 'smooth' });
+});
+for (const el of [sep, Rslider]) el.addEventListener('change', () => (by('question').innerHTML = QUESTIONS.yours));
+by('run').addEventListener('click', () => (mine.asking ? go() : restart()));
 Rslider.addEventListener('change', restart);
 sep.addEventListener('change', restart);
 restart();

@@ -293,7 +293,7 @@ test('demos/channel.html draws the channel a result is of, not the one the slide
 test('demos/daniell.html: the cell holds its voltage until the copper runs out, the bridge leaking salt and the pot copper, as the page says', async () => {
   const { compile, FARADAY, GAS_CONSTANT } = await import('../src/index.js');
   const { henderson, IONS } = await import('../src/kit.js');
-  const { cell, begin, discharge, copperLeft, capacity, volume, emf0, zincV, anolyte, catholyte, bridge, arm, span, sheet, bore } = await pageTheory(text('daniell.html'), ['cell', 'begin', 'discharge', 'copperLeft', 'capacity', 'volume', 'emf0', 'zincV', 'anolyte', 'catholyte', 'bridge', 'arm', 'span', 'sheet', 'bore']);
+  const { cell, begin, discharge, copperLeft, capacity, volume, emf0, zincV, anolyte, catholyte, bridge, arm, span, sheet, bore, inside: insideOf } = await pageTheory(text('daniell.html'), ['cell', 'begin', 'discharge', 'copperLeft', 'capacity', 'volume', 'emf0', 'zincV', 'anolyte', 'catholyte', 'bridge', 'arm', 'span', 'sheet', 'bore', 'inside']);
   const page = text('daniell.html'), dev = compile(cell('bridge')), names = dev.definition.regions.map((r) => r.name);
   const node = (r, name, end) => (end === 'first' ? r.region.indexOf(names.indexOf(name)) : r.region.lastIndexOf(names.indexOf(name)));
   const mid = (r, name, sp) => r.c[sp][(node(r, name, 'first') + node(r, name, 'last')) >> 1], volt = (r) => r.terminals.right.V - r.terminals.left.V;
@@ -311,13 +311,16 @@ test('demos/daniell.html: the cell holds its voltage until the copper runs out, 
     got.forEach((v, k) => assert.ok(Math.abs(v - H[k]) < 1e-4, `${1e3 * v} mV, Henderson ${1e3 * H[k]}`));
   }
   // the voltage at the starting load: the couples' 1.10 V less the drop through the ions' own resistance, by hand
-  // (each solution narrowing evenly from the sheet to the bore, and the bridge), within 10 mV; then "easing down a little,
-  // until the copper runs out": 0.67 V to 0.62 at 36 h, gone by 48 with all the charge delivered
-  says(page, 'The voltage holds, easing down a little, until the copper runs out.', 'it conducts better than the bridge, but lets copper through');
+  // (each solution narrowing evenly from the sheet to the bore, and the bridge), within 10 mV; then down a little,
+  // until the copper runs out: 0.67 V to 0.62 at 36 h, gone by 48 with all the charge delivered
+  says(page, "so it conducts better than the bridge, there's no KCl to leak", 'Each halving costs (RT/2F) ln 2, 9 mV out of 1,100', 'Down to the last hundredth of the copper, the logarithm has cost only 59 mV.');
+  const each = (GAS_CONSTANT * 298.15) / (2 * FARADAY);
+  assert.ok(Math.abs(1e3 * each * Math.log(2) - 8.9) < 0.05 && Math.abs(1e3 * each * Math.log(100) - 59.2) < 0.05);
   const course = (d, from, R, hours) => { let r = from, q = 0; const V = [], rs = []; for (const h of hours) { r = discharge(d, r, h * 3600, R); assert.ok(r.ok, r.reason); assert.deepEqual(r.warnings.filter((w) => !w.note).map((w) => w.message), [], `${h} h`); q -= r.trace.total.right; V.push(volt(r)); rs.push(r); } return { V, q, rs, end: r }; };
   const b = course(dev, start, 100, [0.1, 1, 10, 24, 36, 48]);
   const kappa = (c) => (FARADAY * FARADAY / (GAS_CONSTANT * 298.15)) * Object.keys(c).reduce((t, n) => t + IONS[n].z ** 2 * IONS[n].D * c[n], 0), cone = (c) => (arm * Math.log(sheet / bore)) / ((sheet - bore) * kappa(c));
   const inside = cone(anolyte) + cone(catholyte) + span / (bore * kappa(bridge)), byHand = (emf0 * 100) / (100 + inside);
+  assert.ok(Math.abs(insideOf(b.V[0], 100) - inside) < 5, `${insideOf(b.V[0], 100)} Ω inside, by hand ${inside}`); // (the page's 65 Ω)
   assert.ok(Math.abs(b.V[0] - byHand) < 0.015, `${b.V[0]} V at 0.1 h, by hand ${byHand} (${inside} Ω inside)`);
   assert.ok(b.V.slice(1, 5).every((v, k) => v < b.V[k]) && b.V[0] - b.V[4] < 0.06 && b.V[5] < 1e-3 && Math.abs(b.q / capacity - 1) < 3e-3, `the bridge's: ${b.V} V, ${b.q / capacity} delivered`);
   const pot = compile(cell('pot')), p0 = begin(pot), p = course(pot, p0, 100, [0.1, 1, 10, 24, 36, 48]);
@@ -331,11 +334,30 @@ test('demos/daniell.html: the cell holds its voltage until the copper runs out, 
   assert.ok(given / free > 0.85 && given / free < 1, `${given} mM of K⁺ a beaker in a day, ${free} by diffusion alone`);
   // the copper that plates straight onto the zinc, of all there is: none through the bridge, even over ten days; through
   // the pot "none at 100 Ω, 7% at 1 kΩ, over ten days"
-  says(page, 'the slower the discharge, the bigger its share: none at 100 Ω, 7% at 1 kΩ, over ten days.');
+  says(page, 'The slower the discharge, the bigger its share: none at 100 Ω, 7% at 1 kΩ, over ten days.');
   const lost = (run, from, kind) => (2 * FARADAY * (copperLeft(from, kind) - copperLeft(run.end, kind)) - run.q) / capacity;
   const slow = course(pot, p0, 1000, [24, 120, 240, 300]);
   assert.ok(Math.abs(lost(b, start, 'bridge')) < 1e-3 && Math.abs(lost(light, start, 'bridge')) < 1e-3 && Math.abs(lost(p, p0, 'pot')) < 1e-3, `lost: ${[lost(b, start, 'bridge'), lost(light, start, 'bridge'), lost(p, p0, 'pot')]}`);
   assert.ok(Math.abs(lost(slow, p0, 'pot') - 0.07) < 0.005 && light.V[2] > 0.9 && slow.V[2] > 0.9 && slow.V[3] < 0.01, `the pot at 1 kΩ: ${lost(slow, p0, 'pot')}; ${light.V}; ${slow.V}`);
+  // "The rest of the sag is resistance": with half the copper gone, the couples' own 13 mV (Cu²⁺ halved, Zn²⁺ up), and the
+  // bridge, its KCl leaked, conducting well over a third less than it did; of the pot's cell, the copper's solution
+  {
+    const D = (n, name) => IONS[n].D / (name === 'porous pot' ? 10 : 1);
+    const ohms = (d, r, name) => { const k = d.definition.regions.findIndex((q) => q.name === name), c = Object.keys(IONS).filter((n) => r.c[n]), at = r.region.flatMap((q, g) => (q === k ? [g] : [])); return at.slice(1).reduce((t, g) => t + (r.x[g] - r.x[g - 1]) / c.reduce((u, n) => u + IONS[n].z ** 2 * D(n, name) * (r.c[n][g] + r.c[n][g - 1]) / 2, 0), 0); }; // (relative: an even cross-section, or the same narrowing at both times)
+    const half = discharge(dev, start, 21.3 * 3600, 100), halfPot = discharge(pot, p0, 18 * 3600, 100);
+    assert.ok(ohms(dev, half, 'salt bridge') / ohms(dev, start, 'salt bridge') > 1.5 && ohms(dev, half, 'catholyte') < ohms(dev, start, 'catholyte'), 'the bridge');
+    assert.ok(ohms(pot, halfPot, 'catholyte') / ohms(pot, p0, 'catholyte') > 1.3 && ohms(pot, halfPot, 'porous pot') / ohms(pot, p0, 'porous pot') < 1.05 && ohms(pot, halfPot, 'anolyte') < ohms(pot, p0, 'anolyte'), 'the pot');
+  }
+  // and the page's own words when its runs end: the first question's cell beside a guess, and the second's
+  {
+    const told = async (query) => { const { texts, errors } = await runPage(page, { query }); assert.deepEqual(errors, []); return texts; };
+    const one = await told('t=158400&guess=0.4,0'), two = await told('sep=pot&R=3&t=921600');
+    assert.match(one.what, /^It started at 0\.668 V\. With half the copper's charge delivered it was still giving 0\.641 V \(you had 0\.\d{3} V\), and with 90%, 0\.61\d V\. Then, after 44 hours, it was gone\.$/);
+    assert.match(one.rest, /the bridge act as a resistance of their own, 65 Ω at the start, in series with the load’s 100 Ω, and take 0\.433 V of it\.$/);
+    assert.equal(one.lost ?? '', '');
+    assert.match(two.what, /^It started at 1\.061 V\. .* still giving 1\.04\d V, .* after 10\.5 days, it was gone\.$/);
+    assert.match(two.lost, /Where 7% of the copper went/);
+  }
   // at the heaviest load both still hold, and no cell is too long for what moves through it (asserted in course())
   const heavy = course(dev, start, 10, [0.1, 5, 14]);
   assert.ok(heavy.V[0] < 0.16 && heavy.V[2] > 0.13, `${heavy.V}`);

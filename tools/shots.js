@@ -23,7 +23,7 @@ const SHOTS = {
   perovskite: { query: 't=0.75', budget: 60000 },
   mos: { query: '', budget: 60000 },
   redox: { query: 't=55', budget: 120000 },
-  daniell: { query: 't=154800', budget: 60000 },
+  daniell: { query: 't=50000&guess=0.6,0.5,0.38,0.27,0.17,0.08,0', budget: 60000 },
   saturation: { query: 't=0.53', budget: 60000 },
   impedance: { query: 'f=1.25&phase=15', budget: 60000 },
   cell: { query: 't=130&guess=-20,-8,-3,-1,0,0,0,0,0,0,0,0,0,0,0,0', budget: 60000 },
