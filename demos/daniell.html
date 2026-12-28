@@ -24,7 +24,8 @@
   <h1>Run a battery flat: what does its voltage do?</h1>
   <p>A Daniell cell: a zinc sheet in zinc sulfate and a copper one in copper sulfate, joined by a salt bridge.
     Zinc dissolves, copper plates out, and the electrons go from one metal to the other through whatever you
-    connect, 100 Ω to start with. The dissolved copper is what runs out.</p>
+    connect, 100 Ω to start with. The dissolved copper is what runs out. With nothing
+    connected the cell gives 1.10 V; with a current running, less.</p>
   <p class="question" id="question"><b>As the copper sulfate is used up, from full to empty, what does the voltage do?</b> Draw
     it on the chart, from the dot, then connect the load.</p>
   <canvas id="ask"></canvas>
@@ -41,8 +42,9 @@
     <p id="what"></p>
     <p><b>Why it holds.</b> The voltage is the energy each unit of charge brings, and that hardly depends on how
       much copper is left: it goes as the logarithm of the concentration. Each halving costs
-      (RT/2F) ln 2, 9 mV out of 1,100, whether it's from 100 mM to 50 or from 2 to 1. <span id="sag"></span></p>
-    <p><b>Why it ends so suddenly.</b> Down to the last hundredth of the copper, the logarithm has cost only 59 mV.
+      (RT/2F) ln 2, 9 mV out of 1,100, whether it's from 100 mM to 50 or from 2 to 1.
+      (The zinc sulfate building up on the other side costs up to another 9 over the whole run.) <span id="sag"></span></p>
+    <p><b>Why it ends so suddenly.</b> With a hundredth of the copper left, its logarithm has cost only 59 mV.
       But every bit of the current needs copper ions arriving at the metal, and in the end there are too few
       left to keep up. So this cell's voltage makes a poor fuel gauge.</p>
     <p><b>Where the rest of the 1.10 V is.</b> <span id="rest"></span></p>
@@ -62,7 +64,6 @@
     <div class="levels wide" id="levels"></div>
     <div class="levels wide" id="conc"></div>
     <div class="levels wide" id="ions"></div>
-    <canvas id="vt" class="wide"></canvas>
     <div class="readout wide" id="ledger"></div>
   </div>
   <h2>About this simulation</h2>
@@ -75,7 +76,7 @@
         <path class="k-glass" d="M16 78 V194 Q16 204 26 204 H146 Q156 204 156 194 V78 M184 78 V194 Q184 204 194 204 H314 Q324 204 324 194 V78"/>
         <path d="M136 150 V72 Q136 58 150 58 H190 Q204 58 204 72 V150" fill="none" stroke="var(--muted)" stroke-width="14"/>
         <path d="M136 151 V72 Q136 58 150 58 H190 Q204 58 204 72 V151" fill="none" stroke="color-mix(in srgb, var(--c4) 16%, var(--panel))" stroke-width="11"/>
-        <path class="k-cut" d="M63 132 H128 Q136 132 136 124 V72 Q136 58 150 58 H190 Q204 58 204 72 V124 Q204 132 212 132 H271"/><path class="k-cut-head" d="M277 132 L268 127.5 V136.5 Z"/>
+        <path class="k-cut" d="M63 132 H128 Q136 132 136 124 V72 Q136 58 150 58 H190 Q204 58 204 72 V124 Q204 132 212 132 H271"/>
         <text x="96" y="186" text-anchor="middle" class="k-small">ZnSO₄</text><text x="244" y="186" text-anchor="middle" class="k-small">CuSO₄</text>
         <text x="170" y="76" text-anchor="middle" class="k-small">KCl</text>
         <path class="k-ink" d="M56 58 V20 H150"/><rect class="k-metal" x="50" y="58" width="12" height="104" rx="1"/><text x="56" y="176" text-anchor="middle">Zn</text>
@@ -86,11 +87,12 @@
         <path class="k-glass" d="M40 78 V194 Q40 204 50 204 H290 Q300 204 300 194 V78"/>
         <path d="M78 70 V178 Q78 190 90 190 H142 Q154 190 154 178 V70" fill="color-mix(in srgb, var(--c2) 9%, var(--panel))" stroke="color-mix(in srgb, var(--c2) 40%, var(--muted))" stroke-width="4"/>
         <path class="k-liquid" d="M80 98 H152 V178 Q152 188 142 188 H90 Q80 188 80 178 Z"/>
-        <path class="k-cut" d="M107 132 H271"/><path class="k-cut-head" d="M277 132 L268 127.5 V136.5 Z"/>
+        <path class="k-cut" d="M107 132 H271"/>
         <text x="116" y="203" text-anchor="middle" class="k-small">porous pot</text>
         <text x="131" y="180" text-anchor="middle" class="k-small">ZnSO₄</text><text x="226" y="186" text-anchor="middle" class="k-small">CuSO₄</text>
         <path class="k-ink" d="M101 58 V20 H150"/><rect class="k-metal" x="95" y="58" width="12" height="96" rx="1"/><text x="101" y="166" text-anchor="middle">Zn</text>
       </g>
+      <text x="103" y="14" text-anchor="middle" fill="var(--c1)" style="fill: var(--c1)">e⁻ →</text>
       <rect x="278" y="58" width="12" height="104" rx="1" stroke="var(--ink)" stroke-width="1.1" fill="color-mix(in srgb, var(--c2) 55%, var(--muted))"/><text x="284" y="176" text-anchor="middle">Cu</text>
     </svg>
     <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
@@ -288,6 +290,7 @@ function drawAsk() {
   const series = before ? [{ x: share(before), y: before.V, color: 'var(--muted)', width: 1.5, label: 'the last cell' }] : [];
   if (Number.isFinite(mine.at(0))) series.push(mine.series());
   if (!mine.asking) series.push({ x: share(run), y: run.V, color: colors[2], width: 2.5, label: 'across the load' });
+  pause.show(!mine.asking && !run.over);
   mine.over(chart(by('ask'), { xlabel: 'copper’s charge delivered (% of all there is)', ylabel: 'voltage across the load (V)', xlim: [-2, X[1]], ylim: Y, series }));
 }
 
@@ -339,7 +342,7 @@ function go() {
     requestAnimationFrame(frame);
   }
 }
-const restart = latest(() => ((more = false), start()), { stale: ['vt', 'levels', 'conc', 'ions'].map((id) => by(id)), say: noAnswer });
+const restart = latest(() => ((more = false), start()), { stale: ['levels', 'conc', 'ions'].map((id) => by(id)), say: noAnswer });
 function record(sol) {
   const { t, terminals, total } = sol.trace, q0 = run.passed;
   const rows = t.map((tk, k) => [tk, terminals.right.V[k] - terminals.left.V[k], -terminals.right.current[k], q0 - terminals.right.passed[k]]); // across the load, through it, and delivered
@@ -400,14 +403,6 @@ function draw(sol, flat) {
   if (!mine.asking) by('clock').textContent = `${hours.toFixed(1)} h, ${((100 * run.passed) / run.full).toFixed(0)}% delivered: ${L.V.toFixed(3)} V`;
   drawAsk();
   if (flat && !run.over) tell();
-  const tMax = Math.max(1, 1.1 * hours);
-  chart(by('vt'), {
-    xlabel: 'time (h)', ylabel: 'cell voltage (V)', xlim: [0, tMax], ylim: [0, 1.2],
-    series: [
-      { x: [0, tMax], y: [emf0, emf0], color: colors[0], dash: [6, 4], width: 1.2, label: 'open circuit' },
-      { x: run.t.map((t) => t / 3600), y: run.V, color: colors[2], label: 'across the load' },
-    ],
-  });
   // Electronic levels, on the SHE scale: the Fermi levels, each couple's redox level and standard
   // level, and the SHE's standard level, which with table μ° (μ°_H⁺ = 0, μ_H₂ = 0) is φ itself.
   levels(by('levels'), sol, {
@@ -453,6 +448,7 @@ function draw(sol, flat) {
 // The run over: what it did, in its own numbers, against the guess.
 function tell() {
   run.over = true;
+  pause.show(false);
   const x = share(run), V = (at) => along(x, run.V, at), volts = (v) => `${v.toFixed(3)} V`, start = run.V[0], yours = mine.at(50), lost = (100 * run.plated) / run.full;
   const hours = run.t[run.V.findIndex((v) => v < 0.1 * start)] / 3600, days = (h) => (h < 72 ? `${h.toFixed(0)} hours` : `${(h / 24).toFixed(1)} days`);
   by('what').textContent = `It started at ${volts(start)}. With half the copper's charge delivered it was still giving ${volts(V(50))}${Number.isFinite(yours) ? ` (you had ${volts(yours)})` : ''}, and with 90%, ${volts(V(90))}. Then, after ${days(hours)}, it was gone.`;

@@ -249,7 +249,8 @@ export function pauser(controls, resume, { watch } = {}) {
   }
   update(false);
   controls.append(button);
-  return { get paused() { return paused(); } };
+  // (show(false): no button, on a page that runs only when asked)
+  return { get paused() { return paused(); }, show: (on) => (button.hidden = !on) };
 }
 
 // The device's slice in cell notation, from its definition (the one the solver is given), so the

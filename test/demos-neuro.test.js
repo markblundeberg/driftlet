@@ -42,7 +42,7 @@ test('demos/cell.html: Mullins–Noda and Cl⁻ at Nernst at the sliders\' corne
   const rest = compile(cell(states[0])).solve(), report = check(rest);
   assert.ok(report.ok && ['balance', 'power', 'grid'].every((n) => report.items.find((it) => it.name === n)?.ok === true), report.text);
   // the first second: up by the pump's own current's worth, "never more than V_T ln(3/2), 10.8 mV"
-  says(text('cell.html'), 'never more than VT ln(3/2), 10.8 mV, in this model');
+  says(text('cell.html'), 'never more than 11 mV here', 'VT ln(3/2) = 10.8 mV is the most its own current can be worth');
   assert.ok(Math.abs(1000 * VT * Math.log(1.5) - 10.8) < 0.05);
   const jumps = states.map((p) => {
     const r = stopPump(p), second = read(rundown(r, 1));
@@ -250,6 +250,9 @@ test('demos/refractory.html: what a second kick does, either side of the thresho
   assert.match(two.what, /^It fired: the voltage went up to 9 mV, after 13 mV the first time\.$/);
   assert.match(two.gates, /ready to open, as at rest, and the K⁺ channels were only 9\d% as open as at rest/);
   assert.match(two.takes, /this one needed 4\.2\./);
+  const strong = await told('t=40&I=60'); // (its peak comes within 2 ms of the kick)
+  assert.match(strong.what, /^It fired: the voltage went up to [4-6] mV/);
+  assert.match(strong.gates, /strong enough to win all the same\.$/);
 });
 
 test('demos/propagation.html: the spike\'s speed, cable theory\'s √a, its peak, heat block and the Na⁺ it lets in, as the page says', async () => {

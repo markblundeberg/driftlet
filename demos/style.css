@@ -224,7 +224,6 @@ footer.site { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--l
 .sketch .k-semi { fill: color-mix(in srgb, var(--c1) 30%, #3a3f4a); stroke: var(--ink); stroke-width: 1.1; }
 .sketch .k-box { fill: var(--panel); stroke: var(--ink); stroke-width: 1.3; }
 .sketch .k-cut { fill: none; stroke: var(--mark); stroke-width: 2.6; stroke-linecap: round; }
-.sketch .k-cut-head { fill: var(--mark); }
 .sketch .k-small { font-size: 9.5px; fill: var(--muted); }
 @media (max-width: 720px) { .sketch { float: none; width: 100%; max-width: 420px; margin: 8px auto 12px; } }
 

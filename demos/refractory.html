@@ -75,7 +75,7 @@
         <rect x="240" y="24" width="84" height="84" fill="var(--panel)"/>
         <rect x="240" y="24" width="84" height="84" class="k-liquid"/>
         <circle cx="330" cy="140" r="90" fill="color-mix(in srgb, var(--c4) 16%, var(--panel))" stroke="var(--ink)" stroke-width="2.2"/>
-        <path class="k-cut" d="M254 42 L287.5 85.5"/><path class="k-cut-head" d="M291.2 90.3 L283.3 87.2 L289.3 82.6 Z"/>
+        <path class="k-cut" d="M254 42 L287.5 85.5"/>
         <text x="286" y="42" text-anchor="middle" class="k-small">out</text><text x="304" y="80" text-anchor="middle" class="k-small">in</text>
       </g>
       <circle cx="282" cy="66" r="40" fill="none" stroke="var(--ink)" stroke-width="1.3"/>
@@ -235,6 +235,7 @@ function drawAsk() {
   series.push(mine.series());
   series.push({ x: [SPAN[0], ...ms(now.t)], y: volts([now.V[0], ...now.V]), color: colors[6], width: 2.5, label: 'V_m' });
   series.push({ ...kick(0, FIRST), label: 'the kicks' }, kick(1000 * now.gap, now.I2));
+  pause.show(!mine.asking && !now.over);
   mine.over(chart(by('ask'), { xlabel: 'milliseconds after the first kick', ylabel: 'V_m, inside against outside (mV)', xlim: SPAN, ylim: Y, series }));
 }
 
@@ -264,6 +265,7 @@ const aim = latest(async () => {
   by('why').open = false;
   draw();
   if (!jump) return;
+  await thresholds();
   // ?t=… ms after the first kick: straight there (for sharing a state, or a screenshot)
   mine.close();
   by('kick').textContent = 'start again';
@@ -288,6 +290,7 @@ function keep(sol) {
 function go() {
   const { I2 } = params();
   now.I2 = I2;
+  thresholds();
   mine.close();
   by('kick').textContent = 'start again';
   last = undefined;
@@ -345,7 +348,7 @@ function draw() {
   by('levels').innerHTML = levelChart(tr, { width: fitted(by('levels')), height: 340, title: `species voltages across the membrane: V_m = ${mV(V)}`, ylabel: 'against the sea water (mV)', range: [-140, 90] });
 }
 
-// The thresholds, a delay at a time after the first run ends, giving way to the page between.
+// The thresholds, a delay at a time from the first kick on, giving way to the page between; shown once a run has ended.
 const DELAYS = Array.from({ length: 45 }, (_, k) => 6e-3 + 0.5e-3 * k);
 let bar = null, needs = [];
 async function thresholds() {
@@ -356,10 +359,12 @@ async function thresholds() {
     needs.push(threshold(y));
     await give();
   }
-  drawThresholds();
+  if (tried.length) drawThresholds();
 }
 function drawThresholds() {
-  if (needs.length < DELAYS.length) return void chart(by('thr'), { xlabel: 'delay after the first kick (ms)', ylabel: 'kick (µA/cm²)', xlim: [5, 28], ylim: [0, 60], series: [] });
+  const ready = tried.length > 0 && needs.length === DELAYS.length;
+  by('thr').style.display = ready ? '' : 'none'; // (it would give the answer away)
+  if (!ready) return;
   const dots = (went) => tried.filter((k) => k.went === went);
   chart(by('thr'), {
     xlabel: 'delay after the first kick (ms)', ylabel: 'kick (µA/cm²)', xlim: [5, 28], ylim: [0, 60],
@@ -377,19 +382,19 @@ function drawThresholds() {
 // The run over: what it did, in its own numbers, against the guess.
 function tell() {
   now.over = true;
+  pause.show(false);
   const went = fired(now.t, now.V, now.gap), at = now.t.findIndex((t) => t >= now.gap - 1e-9), end = now.t.findIndex((t) => t >= now.gap + WIDTH - 1e-9);
   const top = (from, to = Infinity) => Math.max(...now.V.filter((_, k) => now.t[k] >= from && now.t[k] < to));
   const drew = mine.drawn ? ` (You drew it reaching ${mV(Math.max(...mine.series().y.filter(Number.isFinite)) / 1000)}.)` : '';
-  by('what').textContent = (went ? `It fired: the voltage went up to ${mV(top(now.gap + 2e-3))}, after ${mV(top(0, now.gap))} the first time.` : `It didn't fire. The kick lifted the voltage by ${(1000 * (now.V[end] - now.V[at])).toFixed(0)} mV, from ${mV(now.V[at])}, and no spike followed.`) + drew;
+  by('what').textContent = (went ? `It fired: the voltage went up to ${mV(top(now.gap))}, after ${mV(top(0, now.gap))} the first time.` : `It didn't fire. The kick lifted the voltage by ${(1000 * (now.V[end] - now.V[at])).toFixed(0)} mV, from ${mV(now.V[at])}, and no spike followed.`) + drew;
   const h = now.h[at], open = (now.n[at] / now.n[0]) ** 4;
   by('gates').textContent = `When the second kick came, ${(100 * h).toFixed(0)}% of the Na⁺ channels were ready to open, ${Math.abs(h - now.h[0]) < 0.01 ? 'as at rest' : `against ${(100 * now.h[0]).toFixed(0)}% at rest`}, and the K⁺ channels were ` + (open > 1.05
-    ? `${open.toFixed(1)} times as open as at rest. So less Na⁺ could come in, and K⁺ was pulling harder.`
+    ? `${open.toFixed(1)} times as open as at rest. So less Na⁺ could come in, and K⁺ was pulling harder.${went ? ' This kick was strong enough to win all the same.' : ''}`
     : open < 0.98 ? `only ${(100 * open).toFixed(0)}% as open as at rest: the dip after the spike had shut them a little too far. So less was pulling against the kick than in a resting nerve.` : 'back where they rest.');
   tried.push({ gap: now.gap, I2: now.I2, went });
   by('next').disabled = now.gap === 19e-3 && now.I2 === 0.05;
   by('why').open = true;
   drawThresholds();
-  thresholds();
 }
 
 // The question again: of a kick too weak for a resting nerve, or of the reader's own.

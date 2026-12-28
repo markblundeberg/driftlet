@@ -313,7 +313,7 @@ test('demos/daniell.html: the cell holds its voltage until the copper runs out, 
   // the voltage at the starting load: the couples' 1.10 V less the drop through the ions' own resistance, by hand
   // (each solution narrowing evenly from the sheet to the bore, and the bridge), within 10 mV; then down a little,
   // until the copper runs out: 0.67 V to 0.62 at 36 h, gone by 48 with all the charge delivered
-  says(page, "so it conducts better than the bridge, there's no KCl to leak", 'Each halving costs (RT/2F) ln 2, 9 mV out of 1,100', 'Down to the last hundredth of the copper, the logarithm has cost only 59 mV.');
+  says(page, "so it conducts better than the bridge, there's no KCl to leak", 'Each halving costs (RT/2F) ln 2, 9 mV out of 1,100', 'costs up to another 9 over the whole run', 'With a hundredth of the copper left, its logarithm has cost only 59 mV.', 'With nothing connected the cell gives 1.10 V');
   const each = (GAS_CONSTANT * 298.15) / (2 * FARADAY);
   assert.ok(Math.abs(1e3 * each * Math.log(2) - 8.9) < 0.05 && Math.abs(1e3 * each * Math.log(100) - 59.2) < 0.05);
   const course = (d, from, R, hours) => { let r = from, q = 0; const V = [], rs = []; for (const h of hours) { r = discharge(d, r, h * 3600, R); assert.ok(r.ok, r.reason); assert.deepEqual(r.warnings.filter((w) => !w.note).map((w) => w.message), [], `${h} h`); q -= r.trace.total.right; V.push(volt(r)); rs.push(r); } return { V, q, rs, end: r }; };
@@ -344,6 +344,7 @@ test('demos/daniell.html: the cell holds its voltage until the copper runs out, 
   {
     const D = (n, name) => IONS[n].D / (name === 'porous pot' ? 10 : 1);
     const ohms = (d, r, name) => { const k = d.definition.regions.findIndex((q) => q.name === name), c = Object.keys(IONS).filter((n) => r.c[n]), at = r.region.flatMap((q, g) => (q === k ? [g] : [])); return at.slice(1).reduce((t, g) => t + (r.x[g] - r.x[g - 1]) / c.reduce((u, n) => u + IONS[n].z ** 2 * D(n, name) * (r.c[n][g] + r.c[n][g - 1]) / 2, 0), 0); }; // (relative: an even cross-section, or the same narrowing at both times)
+    assert.ok(Math.max(b.rs[5].c['Zn2+'][node(b.rs[5], 'anolyte', 'first')], p.rs[5].c['Zn2+'][3]) < 200, 'zinc at most doubled: 9 mV');
     const half = discharge(dev, start, 21.3 * 3600, 100), halfPot = discharge(pot, p0, 18 * 3600, 100);
     assert.ok(ohms(dev, half, 'salt bridge') / ohms(dev, start, 'salt bridge') > 1.5 && ohms(dev, half, 'catholyte') < ohms(dev, start, 'catholyte'), 'the bridge');
     assert.ok(ohms(pot, halfPot, 'catholyte') / ohms(pot, p0, 'catholyte') > 1.3 && ohms(pot, halfPot, 'porous pot') / ohms(pot, p0, 'porous pot') < 1.05 && ohms(pot, halfPot, 'anolyte') < ohms(pot, p0, 'anolyte'), 'the pot');

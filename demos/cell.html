@@ -39,10 +39,10 @@
   <details class="why" id="why"><summary>What happened, and why (it opens when the run ends)</summary>
     <p id="what"></p>
     <p><b>Why so little at first.</b> The pump does carry a charge out each cycle (3 Na⁺ for 2 K⁺), but that is
-      worth only a few millivolts: never more than V<sub>T</sub> ln(3/2), 10.8 mV, in this model. The rest
+      worth only a few millivolts: never more than 11 mV here. The rest
       comes from K⁺: a resting membrane lets it out more easily than it lets Na⁺ in, and what leaves makes the
-      inside negative. That needs a cell full of K⁺, and just after the pump stops it still is.</p>
-    <p><b>Why hours.</b> <span id="hours"></span> The pump's real work is keeping the cell filled, and the voltage
+      inside negative. That needs a cell full of K⁺, and just after the pump stops it still is. <span id="held"></span></p>
+    <p><b>What sets the time.</b> <span id="hours"></span> The pump's real work is keeping the cell filled, and the voltage
       goes as the filling does.</p>
     <p><b>Why it doesn't end at zero.</b> The cell also holds anions too big to leave (A⁻: proteins, phosphates),
       more of them than there are outside. The ions that can cross settle around them until none is pushed either
@@ -65,7 +65,6 @@
     <canvas id="vt"></canvas>
     <canvas id="ct"></canvas>
   </div>
-  <details class="code" id="checks"><summary></summary><pre></pre></details>
   <h2>About this simulation</h2>
   <figure class="sketch">
     <svg viewBox="0 0 340 214" role="img" aria-label="A cell in extracellular fluid, its membrane holding the sodium–potassium pump; a red line runs from the fluid across the membrane into the cytoplasm.">
@@ -73,7 +72,7 @@
       <circle cx="190" cy="118" r="86" fill="color-mix(in srgb, var(--c4) 16%, var(--panel))" stroke="var(--ink)" stroke-width="2.2"/>
       <circle cx="214" cy="132" r="22" fill="color-mix(in srgb, var(--c7) 14%, var(--panel))" stroke="var(--muted)" stroke-width="1"/>
       <rect x="104" y="96" width="14" height="22" rx="5" transform="rotate(-14 111 107)" fill="color-mix(in srgb, var(--c3) 45%, var(--panel))" stroke="var(--ink)" stroke-width="1"/>
-      <path class="k-cut" d="M48 48 L155 104"/><path class="k-cut-head" d="M162 108 L152.0 107.8 L156.2 99.8 Z"/>
+      <path class="k-cut" d="M48 48 L155 104"/>
       <text x="52" y="196" text-anchor="start" class="k-small">extracellular fluid</text>
       <text x="190" y="70" text-anchor="middle" class="k-small">cytoplasm</text>
       <text x="76" y="128" text-anchor="middle" class="k-small">Na⁺/K⁺ pump</text>
@@ -96,7 +95,8 @@
     ion accumulates, so the Na⁺ and K⁺ leaks stand in the pump's 3 : 2 ratio, which gives the Mullins–Noda
     equation, V<sub>m</sub> = V<sub>T</sub> ln((r P<sub>K</sub>[K]<sub>o</sub> + P<sub>Na</sub>[Na]<sub>o</sub>)/(r
     P<sub>K</sub>[K]<sub>i</sub> + P<sub>Na</sub>[Na]<sub>i</sub>)) with r = 3/2, whatever the pump's
-    kinetics. Cl⁻ has no pump here, so it sits at its Nernst potential (a mature neuron usually holds its own
+    kinetics. (Without the 3/2, the voltage just after the pump stops: V<sub>T</sub> ln(3/2) = 10.8 mV is the most
+    its own current can be worth.) Cl⁻ has no pump here, so it sits at its Nernst potential (a mature neuron usually holds its own
     lower, with a K⁺–Cl⁻ cotransporter).</p>
   <p>The level diagram draws each ion's species voltage V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F),
     against its own value outside, and φ the same way. Each ion's line is flat through each solution and
@@ -107,6 +107,7 @@
     only 1.5 times, its permeability being 25 times less.</p>
   <p>Concentrations are typical of a mammalian neuron, P<sub>K</sub> = 10⁻⁸ m/s, and the pump's v<sub>max</sub>
     is 1.4 × 10⁻⁷ mol/(m²·s), about 840 pumps per µm² at 100 cycles a second.</p>
+  <details class="code" id="checks"><summary></summary><pre></pre></details>
 </main>
 <script type="module">
 import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
@@ -213,7 +214,7 @@ const typeset = (text) => text.replace(/_(\w+)/g, '<sub>$1</sub>');
 const spell = (h) => (h < 1.995 ? `${Math.round(60 * h)} minutes` : `${h.toFixed(1)} hours`);
 
 // The reader's guess, drawn on the chart the run will be drawn on; and the last run, kept in grey.
-const Y = [-100, 20];
+const Y = [-130, 20];
 const mine = guess(by('ask'), { xlim: [0, HOURS], ylim: Y, onchange: () => drawAsk() });
 let before = null, asked = false; // the run before this one; whether the first question has been put
 function ask(rest) {
@@ -231,6 +232,7 @@ function drawAsk() {
   if (Number.isFinite(mine.at(0))) series.push(mine.series());
   if (now) series.push({ x: now.t.map((s) => s / 3600), y: now.V.map((v) => 1000 * v), color: colors[6], width: 2.5, label: 'V_m' });
   if (run?.over) series.push({ x: [0, HOURS], y: [1000 * run.dn.Vm, 1000 * run.dn.Vm], color: colors[6], dash: [6, 4], width: 1.2, label: 'Donnan' });
+  pause.show(!mine.asking && !run?.over);
   mine.over(chart(by('ask'), { xlabel: 'hours after the pump stops', ylabel: 'V_m, inside against outside (mV)', xlim: [-0.15, HOURS], ylim: Y, series }));
 }
 const trail = ({ trace: { t, probes } }) => ({ t, V: t.map((_, k) => probes[1][k] - probes[0][k]) });
@@ -354,11 +356,13 @@ for (const el of [Ko, rNa, dG]) el.addEventListener('input', () => (by('question
 // The run over: what it did, in its own numbers, against the guess.
 function tell() {
   run.over = true;
+  pause.show(false);
   const now = trail(run), hour = now.V[now.t.indexOf(3600)], half = halfway(now, run.dn.Vm), was = before && halfway(before, before.dn), yours = mine.at(1), last = now.V.at(-1);
   const took = (h) => (Number.isFinite(h) ? spell(h) : 'more than 8 hours');
   by('what').textContent = `In the first second the voltage went from ${mV(now.V[0])} to ${mV(now.V[1])}: that is all the pump's own current was worth. `
     + `An hour later it was at ${mV(hour)}${Number.isFinite(yours) ? ` (you had ${mV(yours / 1000)})` : ''}, and after 8 hours at ${mV(last)}, ${Math.abs(last - run.dn.Vm) < 5e-4 ? 'where it stays' : `on its way to ${mV(run.dn.Vm)}`}. `
-    + `Getting halfway there took ${took(half)}${before ? `; the last cell, going to ${mV(before.dn)}, took ${took(was)}` : ''}.`;
+    + (Math.abs(now.V[1] - run.dn.Vm) < 3e-3 ? '' : `Getting halfway there took ${took(half)}${before ? `; the last cell, going to ${mV(before.dn)}, took ${took(was)}` : ''}.`);
+  by('held').textContent = run.p.rNa > 0.15 ? `(This membrane lets Na⁺ in ${run.p.rNa > 0.95 ? 'as' : `${(100 * run.p.rNa).toFixed(0)}% as`} easily as K⁺ out, so it had little voltage to lose.)` : '';
   by('hours').textContent = `At rest this cell held ${read(run.steady).i['K+'].toFixed(0)} mM of K⁺, and it leaked, against the pump, at a rate that would empty it in ${spell(run.lasts)}.`;
   by('where').textContent = before ? 'Where it lies depends on what is trapped inside and on the fluid outside, not on how leaky the membrane is or how hard the pump worked.' : ''; // (the second question's answer)
   by('next').disabled = +rNa.value - 0.5 < +rNa.min;
@@ -403,11 +407,8 @@ function showRun() {
 function drawTime() {
   const vt = by('vt'), ct = by('ct');
   drawAsk();
-  if (!run) {
-    chart(vt, { xlabel: 'hours after the pump stops', ylabel: 'mV', xlim: [0, HOURS], ylim: [-110, 70], series: [] });
-    chart(ct, { xlabel: 'hours after the pump stops', ylabel: 'inside (mM)', xlim: [0, HOURS], ylim: [0, 225], series: [] });
-    return;
-  }
+  for (const el of [vt, ct]) el.style.display = run ? '' : 'none'; // (nothing to draw until the pump stops)
+  if (!run) return;
   const { t, probes } = run.trace, h = t.map((s) => s / 3600), [pOut, pIn, ...cIn] = probes, { o, dn } = run;
   const ci = Object.fromEntries(IONS.map((s, k) => [s, cIn[k]]));
   // Each ion in its colour from the level diagram.
