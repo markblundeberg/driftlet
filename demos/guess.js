@@ -2,7 +2,7 @@
 // drawn on, with a finger, a pen or the mouse; the run then goes over it.
 //
 //   const mine = guess(canvas, { xlim: [0, 8], ylim: [-100, 20], onchange: draw });
-//   mine.ask(-73);                               // a fresh guess, from this value at the chart's left edge
+//   mine.ask(-73);                               // a fresh guess, from this value at the chart's left edge (or from ask(-73, 2)'s x)
 //   mine.over(chart(canvas, { …, series: [mine.series(), …] })); // (demos/plot.js) each time it's drawn
 //   mine.close();                                // the run starts: it stays as it was drawn
 //   mine.at(1)                                   // its value there, NaN where nothing was drawn
@@ -11,10 +11,10 @@
 // to its left is joined up, so a few taps draw one too. ?guess=-20,-5,0 in the address draws one, its
 // values spread evenly along the axis (given()).
 
-export function guess(canvas, { xlim: [x0, x1], ylim: [y0, y1], onchange, n = 120 }) {
-  const x = Array.from({ length: n + 1 }, (_, k) => x0 + ((x1 - x0) * k) / n), y = new Array(n + 1).fill(NaN);
+export function guess(canvas, { xlim: [left, x1], ylim: [y0, y1], onchange, n = 120 }) {
+  const x = new Array(n + 1).fill(NaN), y = new Array(n + 1).fill(NaN);
   const given = new URLSearchParams(location.search).get('guess');
-  let axes, open = false, down = false, end = 0; // (end: the last column drawn)
+  let x0 = left, axes, open = false, down = false, end = 0; // (end: the last column drawn)
   const to = (k, v) => {
     if (k <= end) y.fill(NaN, k), (end = k - 1);
     for (let j = end + 1, was = y[end]; j <= k; j++) y[j] = was + ((v - was) * (j - end)) / (k - end);
@@ -61,7 +61,9 @@ export function guess(canvas, { xlim: [x0, x1], ylim: [y0, y1], onchange, n = 12
       ctx.textAlign = 'center';
       ctx.fillText('draw your guess here', ...axes.to((x0 + x1) / 2, (y0 + y1) / 2));
     },
-    ask(start) {
+    ask(start, from = left) {
+      x0 = from;
+      x.forEach((_, k) => (x[k] = x0 + ((x1 - x0) * k) / n));
       y.fill(NaN);
       [y[0], end] = [start, 0];
       reach(true);

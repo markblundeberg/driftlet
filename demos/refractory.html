@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refractory period: a live Hodgkin–Huxley nerve, kicked twice · driftlet</title>
+<meta name="description" content="Kick a nerve, then kick it again 10 ms later: does it fire? Draw your guess, then run it: Hodgkin and Huxley&#x27;s gates, the refractory period, and a kick too weak for a resting nerve.">
+<meta property="og:title" content="Kick a nerve twice · driftlet">
+<meta property="og:description" content="Kick a nerve, then kick it again 10 ms later: does it fire? Draw your guess, then run it: Hodgkin and Huxley&#x27;s gates, the refractory period, and a kick too weak for a resting nerve.">
+<meta property="og:image" content="https://marklundeberg.com/driftlet/demos/screenshots/refractory.png">
+<meta property="og:image:width" content="1000">
+<meta property="og:image:height" content="640">
+<meta property="og:url" content="https://marklundeberg.com/driftlet/demos/refractory.html">
+<link rel="canonical" href="https://marklundeberg.com/driftlet/demos/refractory.html">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="embed.js"></script>
+</head>
+<body>
+<main>
+<nav class="site"><a class="brand" href="./"><svg viewBox="0 0 84 74" aria-hidden="true"><path class="mark-rail" d="M4 18 C 34 18, 46 20, 58 34 S 72 54, 80 54" stroke-width="5" stroke-linecap="round"/><path class="mark-rail" d="M4 34 C 34 34, 46 36, 58 50 S 72 70, 80 70" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/><path class="mark-trail" d="M44.9 9.7 L38.9 6.1 M41.0 13.4 L32.8 8.5" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/><circle class="mark-dot" cx="52.2" cy="17.1" r="6.2"/></svg>driftlet</a><a href="./">all demos</a><a href="https://github.com/markblundeberg/driftlet">source on GitHub</a></nav>
+  <h1>Kick a nerve twice: does it fire again?</h1>
+  <p>A squid's nerve fibre at rest sits near −62 mV. A brief kick of current, a thousandth of a second long, sets it
+    off: the voltage shoots up some 75 mV, comes back, dips, and settles.</p>
+  <p class="question" id="question"><b>Ten milliseconds after the first kick comes a second, just as strong. What does the
+    voltage do?</b> Draw it on the chart, from the dot, then kick it again.</p>
+  <canvas id="ask"></canvas>
+  <div class="controls below" id="controls">
+    <button id="kick">kick it again</button>
+    <label>playback <select id="pace">
+      <option value="0.002">2 ms a second</option>
+      <option value="0.006" selected>6 ms a second</option>
+      <option value="0">as fast as it solves</option>
+    </select></label>
+    <span class="readout" id="clock"></span>
+  </div>
+  <details class="why" id="why"><summary>What happened, and why (it opens when the run ends)</summary>
+    <p id="what"></p>
+    <p><b>What makes a spike.</b> A kick raises the voltage, which opens Na⁺ channels; Na⁺ comes in, raising it more,
+      which opens more of them. K⁺ channels, letting K⁺ out, pull it back down. A kick strong enough for Na⁺ to win
+      runs away into a spike, and one that isn't fades.</p>
+    <p><b>What the first spike leaves behind.</b> <span id="gates"></span></p>
+    <p><b>How strong a kick it takes.</b> <span id="takes">The chart below shows it at every delay.</span> Right after a
+      spike hardly any kick is strong enough: the refractory period. It limits how fast a nerve can fire, and it
+      keeps a spike travelling one way, since the stretch it has just left can't fire.</p>
+    <p><button id="next">next: a kick too weak</button> or change the second kick yourself, below, and guess again.</p>
+  </details>
+  <h2>Change the second kick, and look inside</h2>
+  <div class="controls below" id="sliders">
+    <label>it comes after <input id="gap" type="range" min="5" max="28" step="0.5" value="10"><output id="gapOut"></output></label>
+    <label>its strength <input id="I" type="range" min="1" max="60" step="0.5" value="10"><output id="IOut"></output></label>
+    <span class="readout" id="status"></span>
+  </div>
+  <div class="grid">
+    <canvas id="gt"></canvas>
+    <canvas id="thr"></canvas>
+    <div class="levels wide" id="levels"></div>
+  </div>
+  <h2>About this simulation</h2>
+  <figure class="sketch">
+    <svg viewBox="0 0 340 214" role="img" aria-label="A squid giant axon lying in a dish of sea water, a stimulating pipette in it; a magnified view of its surface shows a red line crossing the membrane from the sea water into the axoplasm.">
+      <defs><clipPath id="lens"><circle cx="282" cy="66" r="40"/></clipPath></defs>
+      <path class="k-liquid" d="M11 126 H329 V192 Q329 201 320 201 H20 Q11 201 11 192 Z"/><path class="k-surface" d="M11 126 H329"/>
+      <path class="k-glass" d="M10 110 V192 Q10 202 20 202 H320 Q330 202 330 192 V110"/>
+      <path d="M30 152 H232 V180 H30 Q20 180 20 166 Q20 152 30 152 Z" fill="color-mix(in srgb, var(--c4) 16%, var(--panel))" stroke="var(--ink)" stroke-width="1.3"/>
+      <ellipse cx="232" cy="166" rx="5" ry="14" fill="color-mix(in srgb, var(--c4) 24%, var(--panel))" stroke="var(--ink)" stroke-width="1.3"/>
+      <path class="k-glass" d="M60 30 L92 159 M70 30 L93 159"/>
+      <text x="64" y="24" text-anchor="middle" class="k-small">stimulus</text>
+      <text x="126" y="195" text-anchor="middle" class="k-small">squid giant axon, in sea water</text>
+      <circle cx="200" cy="152" r="5" fill="none" stroke="var(--muted)" stroke-width="1"/>
+      <path d="M204 149 L248 84 M197 148 L244 66" stroke="var(--muted)" stroke-width="0.8" fill="none"/>
+      <g clip-path="url(#lens)">
+        <rect x="240" y="24" width="84" height="84" fill="var(--panel)"/>
+        <rect x="240" y="24" width="84" height="84" class="k-liquid"/>
+        <circle cx="330" cy="140" r="90" fill="color-mix(in srgb, var(--c4) 16%, var(--panel))" stroke="var(--ink)" stroke-width="2.2"/>
+        <path class="k-cut" d="M254 42 L287.5 85.5"/><path class="k-cut-head" d="M291.2 90.3 L283.3 87.2 L289.3 82.6 Z"/>
+        <text x="286" y="42" text-anchor="middle" class="k-small">out</text><text x="304" y="80" text-anchor="middle" class="k-small">in</text>
+      </g>
+      <circle cx="282" cy="66" r="40" fill="none" stroke="var(--ink)" stroke-width="1.3"/>
+    </svg>
+    <figcaption><b>Simulated along the red line</b> (not to scale): <span id="slice"></span></figcaption>
+  </figure>
+  <p>The membrane of the <a href="axon.html">action-potential demo</a>, where the rest of the model is told: a squid giant
+    axon at 6.3 °C, 5 µm of sea water outside it and 20 µm of axoplasm inside, every ion simulated, its Na⁺ and
+    K⁺ channels opened by Hodgkin and Huxley's gates (1952) and crossed by electrodiffusion. A kick is a current
+    of K⁺ into the axoplasm for 1 ms, the first one 10 µA/cm².</p>
+  <p>The gates chart shows the two that remember a spike. h is the share of Na⁺ channels ready to open: a spike shuts
+    most of them, and they take milliseconds to come back. n⁴ is the share of K⁺ channels open: they open late in a
+    spike and close slowly, and the dip shuts them a little past where they rest. The dotted lines are their
+    resting levels.</p>
+  <p>The threshold chart is worked out apart from the simulation, by Hodgkin and Huxley's equations on their own with
+    the same currents: the weakest 1 ms kick that sets off a second spike, at each delay after the first. The
+    dots are the kicks you've tried, red where the simulation fired. The two agree but for kicks within a few percent
+    of the threshold.</p>
+  <p>The level diagram draws each ion's <a href="https://github.com/markblundeberg/driftlet/blob/master/docs/visualization.md">species voltage</a>
+    V<sub>i</sub> = μ̄<sub>i</sub>/(z<sub>i</sub>F), its electrochemical potential in volts, against its value outside, so its step at the
+    membrane is what drives that ion across.</p>
+  <p>In warmer nerves the gates run faster (three times for each 10 °C), and all of this is over sooner. A real squid
+    spike also reaches higher, to about +40 mV; the action-potential demo says why this one doesn't.</p>
+</main>
+<script type="module">
+import { compile, FARADAY, GAS_CONSTANT } from '../src/index.js';
+import { bath, aqueous, hodgkinHuxley, ghkCurrent, traces, speciesRole } from '../src/kit.js';
+import { compileInWorker } from '../src/worker.js';
+import { levelChart, themeColor } from '../src/plot.js';
+import { chart, colors } from './plot.js';
+import { guess } from './guess.js';
+import { showCode, fromQuery, pauser, jumpTo, fitted, sliceNotation, offThread, latest, giver, isDark } from './common.js';
+
+const T = 279.45, IONS = ['Na+', 'K+', 'Cl-'], Z = { 'Na+': 1, 'K+': 1, 'Cl-': -1 };
+const OUT = { 'Na+': 440, 'K+': 20, 'Cl-': 450, 'A-': 10 }, IN = { 'Na+': 50, 'K+': 400, 'Cl-': 52, 'A-': 398 }; // squid, mM
+const FIRST = 0.1, WIDTH = 1e-3; // A/m² (10 µA/cm²), s: the first kick, and how long each lasts
+const REST = 30e-3, END = 40e-3; // s: the settling to rest before the first kick, and the time shown after it
+const X = 5e-6, face = 'outside|axoplasm'; // where the membrane is
+
+// Strictly neutral sea water and axoplasm at 6.3 °C, with the anions that don't cross.
+const water = aqueous(IONS, { epsr: 0, T });
+water.species.push({ name: 'A-', z: -1, cRef: 1000 });
+water.materials.water.species['A-'] = { D: 0.5e-9, mu0: 0 };
+// Hodgkin and Huxley's channels as GHK permeabilities: each P the one that, fully open at −65 mV, gives
+// their maximum conductance with the bulk concentrations either side.
+const hh = hodgkinHuxley({ T }), P = {};
+for (const [ion, { G }] of Object.entries(hh.species)) {
+  const E = ((GAS_CONSTANT * T) / (Z[ion] * FARADAY)) * Math.log(OUT[ion] / IN[ion]);
+  P[ion] = (G * (-0.065 - E)) / ghkCurrent(Z[ion], IN[ion], OUT[ion], -0.065, T);
+}
+const axon = {
+  T,
+  library: [water],
+  regions: [{ name: 'outside', material: 'water', length: X, c0: OUT }, { name: 'axoplasm', material: 'water', length: 20e-6, c0: IN }],
+  interfaces: {
+    // the membrane, 1 µF/cm², between the two solutions' diffuse layers, its gates reading the voltage across it
+    [face]: {
+      capacitance: { C: 0.01 }, diffuse: { epsr: aqueous(IONS, { T }).materials.water.epsr }, gates: hh.gates, gating: { ...hh.gating, inside: 'axoplasm' },
+      species: { 'Na+': { type: 'permeability', P: P['Na+'], gates: { m: 3, h: 1 } }, 'K+': { type: 'permeability', P: P['K+'], gates: { n: 4 } }, 'Cl-': { type: 'permeability', P: P['Cl-'] }, 'A-': 'blocked' },
+    },
+  },
+  contacts: { left: bath(OUT, { reference: 'phi', V: 0 }) }, // (the axoplasm's far end closed)
+  // the kicks: K⁺ into the axoplasm, 15–20 µm in, its conductance sized for 1 A/m² over 2.5 V
+  ports: { stim: { region: 'axoplasm', window: [X + 15e-6, X + 20e-6], terminal: 'K+', species: { 'K+': { type: 'conductance', G: 1 / (5e-6 * 2.5) } }, I: 0 } },
+  grid: { hmin: 50e-9, hmax: 1e-6 },
+};
+// From the concentrations given, to rest: no pump, so no steady state to solve for.
+const settle = (dev) => dev.advance({ to: REST, rtol: 1e-4, promise: false, I: { stim: 0 } });
+// The two kicks as a current in time: the first at REST, the second a gap later, I2 strong (A/m²).
+const kicks = (gap, I2) => {
+  const a = REST, b = REST + gap;
+  return { t: [0, a, a, a + WIDTH, a + WIDTH, b, b, b + WIDTH, b + WIDTH, 1], values: [0, 0, FIRST, FIRST, 0, 0, I2, I2, 0, 0] };
+};
+// One stretch of the run, on per-step control as an animation runs (promise: false), recorded every
+// 50 µs (on one grid of times): φ either side of the membrane, and the gates.
+const DT = 50e-6;
+const probes = [{ x: X, quantity: 'phi', region: 'outside' }, { x: X, quantity: 'phi', region: 'axoplasm' }, ...['h', 'n'].map((gate) => ({ interface: face, gate }))];
+const run = (dev, from, to, gap, I2, budgetMs) => {
+  const times = [];
+  for (let k = Math.floor(from.time / DT + 1e-6) + 1; k * DT <= to * (1 + 1e-12); k++) times.push(k * DT);
+  return dev.advance({ from, to, I: { stim: kicks(gap, I2) }, rtol: 1e-4, maxStep: 5e-5, promise: false, ...(budgetMs !== undefined && { budgetMs }), ...(times.length && { record: { times, probes } }) });
+};
+// Whether the second kick set off a spike, from V_m (V) at times t (s, from the first): past −30 mV, once back below −50.
+const fired = (t, V, gap) => {
+  let down = false;
+  return t.some((tk, k) => tk >= gap && ((down ||= V[k] < -0.05), down && V[k] > -0.03));
+};
+
+// The membrane worked out apart from the solver: Hodgkin and Huxley's equations, space-clamped, with the
+// same currents (Goldman–Hodgkin–Katz) at the bulk concentrations either side. By RK4 from [V, m, h, n]
+// for a time, with a kick of I (A/m²) at its start; stops early at a spike if asked.
+const rateOf = (r, V) => {
+  const y = (V - r.midpoint) / r.scale;
+  return r.type === 'exp' ? r.rate * Math.exp(y) : r.type === 'sigmoid' ? r.rate / (1 + Math.exp(-y)) : (r.rate * y) / -Math.expm1(-y);
+};
+const ghk = (s, v) => {
+  const u = (Z[s] * FARADAY * v) / (GAS_CONSTANT * T), w = Math.abs(u) < 1e-9 ? 1 : u / -Math.expm1(-u);
+  return Z[s] * FARADAY * P[s] * w * (IN[s] - OUT[s] * Math.exp(-u)); // outward, A/m²
+};
+const drift = (g, v, q) => rateOf(hh.gates[g].alpha, v) * (1 - q) - rateOf(hh.gates[g].beta, v) * q;
+const slope = ([v, m, h, n], I) => [(I - m ** 3 * h * ghk('Na+', v) - n ** 4 * ghk('K+', v) - ghk('Cl-', v)) / 0.01, drift('m', v, m), drift('h', v, h), drift('n', v, n)];
+function equations(y, I, time, { each, untilSpike = false, dt = 2e-5 } = {}) {
+  const steps = Math.round(time / dt), on = Math.round(WIDTH / dt), add = (a, b, c) => a.map((v, i) => v + c * b[i]);
+  for (let k = 0; k < steps; k++) {
+    const i = k < on ? I : 0, k1 = slope(y, i), k2 = slope(add(y, k1, dt / 2), i), k3 = slope(add(y, k2, dt / 2), i), k4 = slope(add(y, k3, dt), i);
+    y = y.map((v, j) => v + (dt / 6) * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j]));
+    each?.((k + 1) * dt, y);
+    if (untilSpike && y[0] > -0.03) return y;
+  }
+  return y;
+}
+// The weakest kick (A/m²) that sets off a spike from a state, up to 1 A/m² (NaN past it).
+const threshold = (y) => {
+  let lo = 0, hi = 1;
+  const goes = (I) => equations(y, I, 12e-3, { untilSpike: true })[0] > -0.03;
+  if (!goes(hi)) return NaN;
+  for (let k = 0; k < 12; k++) goes((lo + hi) / 2) ? (hi = (lo + hi) / 2) : (lo = (lo + hi) / 2);
+  return hi;
+};
+const atRest = () => equations([-0.0625, 0.07, 0.51, 0.356], 0, 0.2);
+// The states a first spike passes through, at each delay after its kick (s).
+const after = (delays) => {
+  const found = [];
+  equations(atRest(), FIRST, delays.at(-1) + 1e-4, { each: (t, y) => { if (found.length < delays.length && t >= delays[found.length] - 1e-9) found.push(y); } });
+  return found;
+};
+
+// (All above runs without a page: test/demos-neuro.test.js checks this theory against the simulation.)
+
+const by = (id) => document.getElementById(id);
+const gap = by('gap'), I = by('I'), pace = by('pace');
+for (const el of [gap, I, pace]) fromQuery(el);
+const params = () => ({ gap: +gap.value / 1000, I2: +I.value / 100 });
+const show = () => {
+  by('gapOut').textContent = `${gap.value} ms`;
+  by('IOut').textContent = `${I.value} µA/cm²`;
+};
+show();
+// (driftlet says why it has no answer, rather than drawing a wrong one: here, and on the console)
+function noAnswer(e) {
+  by('status').textContent = by('clock').textContent = `no answer at this state: ${e.message ?? e}`;
+  console.error(e);
+  more = running = false;
+}
+const mV = (v) => `${(1000 * v).toFixed(0)} mV`.replace('-', '−');
+
+// The reader's guess, from the second kick on, drawn on the chart the run will be drawn on; the last
+// run, kept in grey; and the kicks tried, for the threshold chart.
+const SPAN = [-2, 1000 * END], Y = [-90, 40];
+const mine = guess(by('ask'), { xlim: SPAN, ylim: Y, onchange: () => drawAsk() });
+let before = null, asked = false;
+const tried = [];
+const ms = (t) => t.map((s) => 1000 * s), volts = (V) => V.map((v) => 1000 * v);
+function drawAsk() {
+  const kick = (at, I) => ({ x: [at, at, at + 1, at + 1], y: [-90, -90 + Math.min(15, 60 * I), -90 + Math.min(15, 60 * I), -90], color: 'var(--ink)', width: 3 });
+  const series = before ? [{ x: ms(before.t), y: volts(before.V), color: 'var(--muted)', width: 1.5, label: 'the last try' }] : [];
+  series.push(mine.series());
+  series.push({ x: [SPAN[0], ...ms(now.t)], y: volts([now.V[0], ...now.V]), color: colors[6], width: 2.5, label: 'V_m' });
+  series.push({ ...kick(0, FIRST), label: 'the kicks' }, kick(1000 * now.gap, now.I2));
+  mine.over(chart(by('ask'), { xlabel: 'milliseconds after the first kick', ylabel: 'V_m, inside against outside (mV)', xlim: SPAN, ylim: Y, series }));
+}
+
+// The axon solves in a Web Worker (driftlet/worker's compileInWorker), settled to rest once; aim()
+// then runs it through the first kick to the second, and waits for the guess; go() kicks it again.
+// (offThread is false in a screenshot, on virtual time, which no Worker's answer reaches.)
+let dev, rest, state, now, running = false, more = false, jump = jumpTo() / 1000;
+const kickedAt = () => REST + now.gap;
+const aim = latest(async () => {
+  more = false;
+  if (!dev) {
+    dev = await (offThread ? compileInWorker : compile)(axon);
+    rest = await settle(dev);
+    if (!rest.ok) throw new Error(rest.reason);
+  }
+  const { gap: g, I2 } = params();
+  if (now?.over) before = now;
+  const fresh = { gap: g, I2, t: [], V: [], h: [], n: [] }, sol = await run(dev, rest, REST + g, g, I2);
+  now = fresh;
+  keep(sol);
+  const drew = mine.asking && mine.drawn;
+  mine.ask(1000 * now.V.at(-1), 1000 * g);
+  if (!asked) mine.given();
+  asked = true;
+  by('kick').textContent = 'kick it again';
+  by('clock').textContent = drew ? 'the second kick moved: draw again, from the new dot' : '';
+  by('why').open = false;
+  draw();
+  if (!jump) return;
+  // ?t=… ms after the first kick: straight there (for sharing a state, or a screenshot)
+  mine.close();
+  by('kick').textContent = 'start again';
+  keep(await run(dev, state, REST + Math.min(jump, END), now.gap, now.I2));
+  jump = 0;
+  draw();
+}, { stale: ['gt', 'levels'].map(by), say: noAnswer });
+function keep(sol) {
+  if (!sol.ok) throw new Error(sol.reason);
+  const from = state && now.t.length ? state.time : -1;
+  state = sol;
+  if (sol.trace === undefined) return;
+  const { t, probes: [o, i, h, n] } = sol.trace;
+  t.forEach((tk, k) => {
+    if (tk <= from) return; // (a call's row 0 is the last one's end)
+    now.t.push(tk - REST);
+    now.V.push(i[k] - o[k]);
+    now.h.push(h[k]);
+    now.n.push(n[k]);
+  });
+}
+function go() {
+  const { I2 } = params();
+  now.I2 = I2;
+  mine.close();
+  by('kick').textContent = 'start again';
+  last = undefined;
+  more = true;
+  if (!running && !pause.paused) {
+    running = true;
+    requestAnimationFrame(frame);
+  }
+}
+let last, stepping = null;
+function frame(at = performance.now()) {
+  stepping ??= step(at).catch(noAnswer).finally(() => (stepping = null));
+}
+async function step(at) {
+  if (!more) return void (running = false);
+  const wall = last === undefined ? 1 / 60 : Math.min(0.1, (at - last) / 1000), perSecond = +pace.value, on = now;
+  last = at;
+  const sol = await run(dev, state, Math.min(REST + END, perSecond > 0 ? state.time + wall * perSecond : REST + END), on.gap, on.I2, 12);
+  if (!more || now !== on) return void (running = false); // (a new aim since)
+  keep(sol);
+  more = state.time < REST + END - 1e-9;
+  draw();
+  if (more && !pause.paused) requestAnimationFrame(frame);
+  else running = false;
+}
+const pause = pauser(by('controls'), () => {
+  if (running || !more) return;
+  last = undefined;
+  running = true;
+  requestAnimationFrame(frame);
+});
+
+function draw() {
+  const t = state.time - REST, V = now.V.at(-1);
+  if (!mine.asking) by('clock').textContent = `${(1000 * t).toFixed(1)} ms: ${mV(V)}`;
+  drawAsk();
+  if (t >= END - 1e-9 && !now.over) tell();
+  by('status').innerHTML = `V<sub>m</sub> ${mV(V)} · Na⁺ channels ready (h) ${(100 * now.h.at(-1)).toFixed(0)}% · K⁺ channels open (n⁴) ${(100 * now.n.at(-1) ** 4).toFixed(1)}%`;
+  const dark = isDark(), col = (s) => { const { role, slot } = speciesRole(state, s); return themeColor(role, slot, { dark }); };
+  const flat = (v) => [v, v], h0 = now.h[0], n0 = now.n[0] ** 4;
+  chart(by('gt'), {
+    xlabel: 'milliseconds after the first kick', ylabel: 'share of channels', xlim: SPAN, ylim: [0, 0.6],
+    series: [
+      { x: ms(now.t), y: now.h, color: col('Na+'), label: 'h: Na⁺ channels ready' },
+      { x: ms(now.t), y: now.n.map((n) => n ** 4), color: col('K+'), label: 'n⁴: K⁺ channels open' },
+      { x: SPAN, y: flat(h0), color: col('Na+'), dash: [2, 3], width: 1.2 },
+      { x: SPAN, y: flat(n0), color: col('K+'), dash: [2, 3], width: 1.2 },
+    ],
+  });
+  const tr = traces(state, { species: IONS, standard: false, phi: true });
+  for (const s of tr.series) {
+    const y0 = s.y.find(Number.isFinite);
+    s.y = s.y.map((v) => (v - y0) * 1000);
+  }
+  by('levels').innerHTML = levelChart(tr, { width: fitted(by('levels')), height: 340, title: `species voltages across the membrane: V_m = ${mV(V)}`, ylabel: 'against the sea water (mV)', range: [-140, 90] });
+}
+
+// The thresholds, a delay at a time after the first run ends, giving way to the page between.
+const DELAYS = Array.from({ length: 45 }, (_, k) => 6e-3 + 0.5e-3 * k);
+let bar = null, needs = [];
+async function thresholds() {
+  if (bar !== null) return;
+  bar = threshold(atRest());
+  const give = giver();
+  for (const y of after(DELAYS)) {
+    needs.push(threshold(y));
+    await give();
+  }
+  drawThresholds();
+}
+function drawThresholds() {
+  if (needs.length < DELAYS.length) return void chart(by('thr'), { xlabel: 'delay after the first kick (ms)', ylabel: 'kick (µA/cm²)', xlim: [5, 28], ylim: [0, 60], series: [] });
+  const dots = (went) => tried.filter((k) => k.went === went);
+  chart(by('thr'), {
+    xlabel: 'delay after the first kick (ms)', ylabel: 'kick (µA/cm²)', xlim: [5, 28], ylim: [0, 60],
+    series: [
+      { x: ms(DELAYS), y: needs.map((v) => 100 * v), color: colors[6], label: 'it takes' },
+      { x: [5, 28], y: [100 * bar, 100 * bar], color: 'var(--muted)', dash: [2, 3], width: 1.2, label: 'at rest' },
+      { x: dots(true).map((k) => 1000 * k.gap), y: dots(true).map((k) => 100 * k.I2), color: 'var(--mark)', width: 0, marker: true, label: 'fired' },
+      { x: dots(false).map((k) => 1000 * k.gap), y: dots(false).map((k) => 100 * k.I2), color: 'var(--muted)', width: 0, marker: true, label: 'didn’t' },
+    ],
+  });
+  const k = DELAYS.findIndex((d) => Math.abs(d - now.gap) < 1e-6);
+  if (now.over) by('takes').textContent = k < 0 || !Number.isFinite(needs[k]) ? `A resting nerve takes ${(100 * bar).toFixed(1)} µA/cm²; so soon after a spike, more than 100. The chart below shows it at every delay.` : `A resting nerve takes ${(100 * bar).toFixed(1)} µA/cm²; ${1000 * now.gap} ms after the first kick, this one needed ${(100 * needs[k]).toFixed(1)}. The chart below shows it at every delay.`;
+}
+
+// The run over: what it did, in its own numbers, against the guess.
+function tell() {
+  now.over = true;
+  const went = fired(now.t, now.V, now.gap), at = now.t.findIndex((t) => t >= now.gap - 1e-9), end = now.t.findIndex((t) => t >= now.gap + WIDTH - 1e-9);
+  const top = (from, to = Infinity) => Math.max(...now.V.filter((_, k) => now.t[k] >= from && now.t[k] < to));
+  const drew = mine.drawn ? ` (You drew it reaching ${mV(Math.max(...mine.series().y.filter(Number.isFinite)) / 1000)}.)` : '';
+  by('what').textContent = (went ? `It fired: the voltage went up to ${mV(top(now.gap + 2e-3))}, after ${mV(top(0, now.gap))} the first time.` : `It didn't fire. The kick lifted the voltage by ${(1000 * (now.V[end] - now.V[at])).toFixed(0)} mV, from ${mV(now.V[at])}, and no spike followed.`) + drew;
+  const h = now.h[at], open = (now.n[at] / now.n[0]) ** 4;
+  by('gates').textContent = `When the second kick came, ${(100 * h).toFixed(0)}% of the Na⁺ channels were ready to open, ${Math.abs(h - now.h[0]) < 0.01 ? 'as at rest' : `against ${(100 * now.h[0]).toFixed(0)}% at rest`}, and the K⁺ channels were ` + (open > 1.05
+    ? `${open.toFixed(1)} times as open as at rest. So less Na⁺ could come in, and K⁺ was pulling harder.`
+    : open < 0.98 ? `only ${(100 * open).toFixed(0)}% as open as at rest: the dip after the spike had shut them a little too far. So less was pulling against the kick than in a resting nerve.` : 'back where they rest.');
+  tried.push({ gap: now.gap, I2: now.I2, went });
+  by('next').disabled = now.gap === 19e-3 && now.I2 === 0.05;
+  by('why').open = true;
+  drawThresholds();
+  thresholds();
+}
+
+// The question again: of a kick too weak for a resting nerve, or of the reader's own.
+const QUESTIONS = {
+  weak: '<b>Now a kick half as strong. A resting nerve only twitches at it. Give it to this one 19 ms after the first kick, when the voltage is back where it rests. What does it do?</b> Draw it, then kick it again.',
+  yours: '<b>The same question for the kick you’ve chosen: what does the voltage do?</b> Draw it, then kick it again.',
+};
+by('next').addEventListener('click', () => {
+  [gap.value, I.value] = [19, 5];
+  show();
+  aim();
+  by('question').innerHTML = QUESTIONS.weak;
+  by('question').scrollIntoView({ block: 'start', behavior: 'smooth' });
+});
+for (const el of [gap, I]) {
+  el.addEventListener('input', show);
+  el.addEventListener('change', () => {
+    by('question').innerHTML = QUESTIONS.yours;
+    aim();
+  });
+}
+by('kick').addEventListener('click', () => now && (mine.asking ? go() : aim()));
+by('slice').textContent = sliceNotation(axon, { bath: 'bulk sea water', outside: 'sea water' }, (f) => (f.gates ? 'membrane' : undefined));
+drawThresholds();
+aim();
+showCode();
+</script>
+</body>
+</html>

@@ -219,6 +219,39 @@ test('demos/axon.html: the spike against the space-clamped Hodgkin–Huxley equa
   assert.ok(atSea[0] > 0 && atSea[1] < -0.05, `the HH equations at the sea's K⁺: peaks ${atSea}`);
 });
 
+test('demos/refractory.html: what a second kick does, either side of the threshold, against Hodgkin and Huxley\'s equations, and what the page says of it', async () => {
+  const { compile, axon, settle, kicks, run, fired, threshold, atRest, after, equations, REST, END, FIRST } = await pageTheory(text('refractory.html'), ['compile', 'axon', 'settle', 'kicks', 'run', 'fired', 'threshold', 'atRest', 'after', 'equations', 'REST', 'END', 'FIRST']);
+  // the threshold, by the equations: high after a spike, below a resting nerve's 19 ms on, and back
+  const rest = atRest(), delays = [8e-3, 10e-3, 14e-3, 19e-3, 26e-3], states = after(delays), need = states.map((y) => 100 * threshold(y)), bar = 100 * threshold(rest);
+  assert.ok(Math.abs(bar - 5.6) < 0.05 && need[0] > 50 && Math.abs(need[1] - 25.6) < 0.3 && Math.abs(need[2] - 8.5) < 0.2 && Math.abs(need[3] - 4.2) < 0.05 && need[4] > bar, `${bar}; ${need}`);
+  // the simulation, a tenth either side of it: fires above, not below
+  const dev = compile(axon), at = settle(dev);
+  assert.ok(at.ok, at.reason);
+  const kicked = (gap, I2, to = gap + 12e-3) => { const r = run(dev, at, REST + to, gap, I2); assert.ok(r.ok, r.reason); const { t, probes: [o, i] } = r.trace; return { t: t.map((x) => x - REST), V: i.map((v, k) => v - o[k]) }; };
+  for (const j of [1, 2, 3]) for (const side of [0.9, 1.1]) {
+    const { t, V } = kicked(delays[j], (side * need[j]) / 100);
+    assert.equal(fired(t, V, delays[j]), side > 1, `${side * need[j]} µA/cm² at ${1e3 * delays[j]} ms`);
+  }
+  // "A resting nerve only twitches at" the second question's kick, half the first: 5 mV, and no spike
+  const twitch = dev.advance({ from: at, to: REST + 15e-3, I: { stim: { ...kicks(20e-3, 0), values: [0, 0, 0.05, 0.05, 0, 0, 0, 0, 0, 0] } }, rtol: 1e-4, maxStep: 5e-5, promise: false, record: { every: 1e-4, probes: [{ x: 5e-6, quantity: 'phi', region: 'outside' }, { x: 5e-6, quantity: 'phi', region: 'axoplasm' }] } });
+  const lift = Math.max(...twitch.trace.probes[1].map((v, k) => v - twitch.trace.probes[0][k])) - (at.phi.at(-1) - at.phi[0]);
+  assert.ok(lift > 3e-3 && lift < 6e-3 && FIRST === 0.1, `${lift} V`);
+  // the causes it gives: 10 ms on, the K⁺ channels put back to rest take off more of the threshold than the Na⁺ channels
+  // do; 19 ms on, the K⁺ channels put back put most of the difference back, the Na⁺ channels none
+  const swap = (y, j) => 100 * threshold(y.map((v, k) => (k === j ? rest[j] : v)));
+  const [ten, later] = [states[1], states[3]];
+  assert.ok(swap(ten, 3) < 14 && swap(ten, 2) < need[1] - 2 && swap(later, 3) - need[3] > 0.6 * (bar - need[3]) && Math.abs(swap(later, 2) - need[3]) < 0.1, `${[swap(ten, 3), swap(ten, 2), swap(later, 3), swap(later, 2)]}`);
+  // and the page's own words, its two questions' runs over
+  const told = async (query) => { const { texts, errors } = await runPage(text('refractory.html'), { query }); assert.deepEqual(errors, []); return texts; };
+  const one = await told('t=40&guess=10,-60'), two = await told('t=40&gap=19&I=5');
+  assert.equal(one.what, "It didn't fire. The kick lifted the voltage by 7 mV, from −68 mV, and no spike followed. (You drew it reaching 10 mV.)");
+  assert.match(one.gates, /40% of the Na⁺ channels were ready to open, against 51% at rest, and the K⁺ channels were 1\.9 times as open as at rest/);
+  assert.match(one.takes, /A resting nerve takes 5\.6 µA\/cm²; 10 ms after the first kick, this one needed 25\.\d\./);
+  assert.match(two.what, /^It fired: the voltage went up to 9 mV, after 13 mV the first time\.$/);
+  assert.match(two.gates, /ready to open, as at rest, and the K⁺ channels were only 9\d% as open as at rest/);
+  assert.match(two.takes, /this one needed 4\.2\./);
+});
+
 test('demos/propagation.html: the spike\'s speed, cable theory\'s √a, its peak, heat block and the Na⁺ it lets in, as the page says', async () => {
   const { compile, axon, settle, run, SETTLE, SITES, Dof, IN } = await pageTheory(text('propagation.html'), ['compile', 'axon', 'settle', 'run', 'SETTLE', 'SITES', 'Dof', 'IN']);
   // From rest, one pulse at SETTLE (a period that divides it), the page's own run: when the spike

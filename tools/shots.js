@@ -28,6 +28,7 @@ const SHOTS = {
   impedance: { query: 'f=1.25&phase=15', budget: 60000 },
   cell: { query: 't=130&guess=-20,-8,-3,-1,0,0,0,0,0,0,0,0,0,0,0,0', budget: 60000 },
   axon: { query: 't=74', budget: 60000 },
+  refractory: { query: 'guess=-50,-15,10,-20,-50,-70,-70,-68,-66,-65,-64,-63,-62,-62,-62', budget: 60000 },
   propagation: { query: 't=19.9', budget: 60000 },
   myelin: { query: 't=0.3', budget: 60000 },
   channel: { query: '', budget: 60000 },
